@@ -11,7 +11,7 @@ import { parentFormSchema, type ParentFormValues } from '@/lib/validations/paren
 import type { Database } from '@/types/database.types';
 
 type ParentRow = Pick<Database['public']['Tables']['users']['Row'], 'id' | 'full_name' | 'phone' | 'is_active' | 'created_at'>;
-type StudentRow = Pick<Database['public']['Tables']['students']['Row'], 'id' | 'full_name' | 'grade' | 'section' | 'parent_id'>;
+type StudentRow = Pick<Database['public']['Tables']['students']['Row'], 'id' | 'full_name' | 'grade' | 'section' | 'parent_id' | 'academic_year'>;
 
 type ParentPayload = {
   parents: ParentRow[];
