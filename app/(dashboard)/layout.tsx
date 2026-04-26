@@ -231,7 +231,7 @@ export default function DashboardLayout({
                   </button>
 
                   {bellOpen && (
-                    <div className="absolute right-0 top-14 z-50 w-80 rounded-2xl border border-slate-200 bg-white shadow-xl">
+                    <div className="absolute right-0 top-14 z-50 w-80 max-w-[calc(100vw-2rem)] rounded-2xl border border-slate-200 bg-white shadow-xl">
                       <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
                         <p className="font-semibold text-slate-900">Notifications</p>
                         {notifications.some((n) => !n.is_read) && (

@@ -33,6 +33,8 @@ type ParsedNvidiaPayload = {
   message?: string;
 };
 
+const AI_PROVIDER_TIMEOUT_MS = 7_000;
+
 async function getLatestConversation(
   admin: SupabaseClient<Database>,
   schoolId: string,
@@ -417,10 +419,39 @@ export async function POST(request: Request) {
 
     const datasets = await getCachedInsightDatasets(guard.admin, guard.schoolId);
     const overview = buildSchoolOverview(datasets);
-    const studentPayload = buildStudentManagementPayload(datasets);
-    const teacherPayload = buildTeacherManagementPayload(datasets);
     const requestedIds = extractReferencedIds(parsed.data.message);
-    const idContext = buildIdContext(requestedIds, studentPayload.students, teacherPayload.teachers);
+    const idContext =
+      requestedIds.length > 0
+        ? buildIdContext(
+            requestedIds,
+            buildStudentManagementPayload(datasets).students,
+            buildTeacherManagementPayload(datasets).teachers
+          )
+        : {
+            requestedIds,
+            unmatchedIds: [] as string[],
+            matchedStudents: [] as Array<{
+              id: string;
+              studentCode: string | null;
+              name: string;
+              classLabel: string;
+              attendanceRate: number;
+              averageScore: number | null;
+              outstandingBalance: number;
+              riskLevel: string;
+              parentName: string | null;
+            }>,
+            matchedTeachers: [] as Array<{
+              id: string;
+              employeeId: string | null;
+              name: string;
+              status: string;
+              workloadLevel: string;
+              classCount: number;
+              studentLoad: number;
+              subjects: string[];
+            }>
+          };
     const previousConversation =
       parsed.data.reset || !parsed.data.conversationId
         ? null
@@ -449,48 +480,63 @@ export async function POST(request: Request) {
     ].join(' ');
 
     const model = process.env.NVIDIA_NIM_MODEL ?? 'meta/llama-3.1-8b-instruct';
-    const aiResponse = await fetch('https://integrate.api.nvidia.com/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${apiKey}`
-      },
-      body: JSON.stringify({
-        model,
-        temperature: 0.2,
-        max_tokens: 900,
-        messages: [
-          {
-            role: 'system',
-            content: `${systemPrompt}\n\nSchool context:\n${createAIContextSummary(overview)}\n\nReferenced ID context:\n${JSON.stringify(idContext, null, 2)}`
+    let assistantContent = '';
+
+    try {
+      const timeoutController = new AbortController();
+      const timeoutId = setTimeout(() => timeoutController.abort(), AI_PROVIDER_TIMEOUT_MS);
+
+      try {
+        const aiResponse = await fetch('https://integrate.api.nvidia.com/v1/chat/completions', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${apiKey}`
           },
-          ...previousMessages.map((message) => ({
-            role: message.role,
-            content: message.content
-          })),
-          {
-            role: 'user',
-            content: parsed.data.message.trim()
-          }
-        ]
-      })
-    });
+          signal: timeoutController.signal,
+          body: JSON.stringify({
+            model,
+            temperature: 0.2,
+            max_tokens: 900,
+            messages: [
+              {
+                role: 'system',
+                content: `${systemPrompt}\n\nSchool context:\n${createAIContextSummary(overview)}\n\nReferenced ID context:\n${JSON.stringify(idContext, null, 2)}`
+              },
+              ...previousMessages.map((message) => ({
+                role: message.role,
+                content: message.content
+              })),
+              {
+                role: 'user',
+                content: parsed.data.message.trim()
+              }
+            ]
+          })
+        });
 
-    const rawAiPayload = await aiResponse.text();
-    const aiPayload = parseLooseJson(rawAiPayload) as ParsedNvidiaPayload;
+        const rawAiPayload = await aiResponse.text();
+        const aiPayload = parseLooseJson(rawAiPayload) as ParsedNvidiaPayload;
 
-    const remoteMessage =
-      typeof aiPayload?.error?.message === 'string'
-        ? aiPayload.error.message
-        : typeof aiPayload?.message === 'string'
-          ? aiPayload.message
-          : 'NVIDIA API request failed.';
+        const remoteMessage =
+          typeof aiPayload?.error?.message === 'string'
+            ? aiPayload.error.message
+            : typeof aiPayload?.message === 'string'
+              ? aiPayload.message
+              : 'NVIDIA API request failed.';
 
-    const assistantContentCandidate = aiPayload?.choices?.[0]?.message?.content;
-    const assistantContent =
-      aiResponse.ok && typeof assistantContentCandidate === 'string' && assistantContentCandidate.trim()
-        ? assistantContentCandidate.trim()
-        : buildLocalFallbackResponse(parsed.data.mode, parsed.data.message, overview, remoteMessage);
+        const assistantContentCandidate = aiPayload?.choices?.[0]?.message?.content;
+        assistantContent =
+          aiResponse.ok && typeof assistantContentCandidate === 'string' && assistantContentCandidate.trim()
+            ? assistantContentCandidate.trim()
+            : buildLocalFallbackResponse(parsed.data.mode, parsed.data.message, overview, remoteMessage);
+      } finally {
+        clearTimeout(timeoutId);
+      }
+    } catch (error) {
+      const providerError = error instanceof Error && error.name === 'AbortError' ? 'NVIDIA API timeout.' : undefined;
+      assistantContent = buildLocalFallbackResponse(parsed.data.mode, parsed.data.message, overview, providerError);
+    }
 
     const assistantMessage: AIConversationMessage = {
       role: 'assistant',
