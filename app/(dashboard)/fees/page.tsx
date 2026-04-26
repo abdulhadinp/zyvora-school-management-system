@@ -326,7 +326,7 @@ export default function FeesPage() {
       const fee = latestFeeByStudent.get(s.id);
       return fee ? isOverdue(fee) : false;
     });
-  }, [filteredStudents, latestFeeByStudent, overdueOnly]);
+  }, [filteredStudents, latestFeeByStudent, overdueOnly, isOverdue]);
 
   return (
     <div className="space-y-6">

@@ -210,7 +210,7 @@ export async function PATCH(request: Request) {
     .select('id, role, school_id')
     .eq('id', parentId)
     .eq('school_id', schoolId)
-    .maybeSingle();
+    .maybeSingle() as { data: { id: string; role: string; school_id: string } | null; error: any };
 
   if (parentError || !existingParent || existingParent.role !== 'parent') {
     return NextResponse.json({ error: 'Parent account not found in this school.' }, { status: 404 });
