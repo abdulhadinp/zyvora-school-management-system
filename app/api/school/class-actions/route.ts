@@ -136,7 +136,7 @@ async function resolveRoleRecipients(
     return [] as string[];
   }
 
-  return (data ?? []).map((row) => row.id);
+  return ((data as { id: string }[]) ?? []).map((row) => row.id);
 }
 
 async function sendNotifications(
@@ -240,7 +240,7 @@ export async function POST(request: Request) {
         .from('students')
         .update(
           {
-            class_id: nextClass.id,
+            class_id: (nextClass as { id: string }).id,
             grade: nextGrade,
             section: classRow.section,
             academic_year: nextAcademicYear
@@ -263,7 +263,7 @@ export async function POST(request: Request) {
         recordId: classRow.id,
         newValues: {
           from_class_id: classRow.id,
-          to_class_id: nextClass.id,
+          to_class_id: (nextClass as { id: string }).id,
           from_grade: classRow.grade,
           to_grade: nextGrade,
           from_academic_year: classRow.academic_year,
@@ -274,14 +274,14 @@ export async function POST(request: Request) {
       });
 
       const roleRecipients = await resolveRoleRecipients(admin, schoolId, notifyRoles);
-      const parentRecipients = Array.from(new Set((promotedStudents ?? []).map((row) => row.parent_id).filter(Boolean))) as string[];
+      const parentRecipients = Array.from(new Set(((promotedStudents as { parent_id: string | null }[]) ?? []).map((row) => row.parent_id).filter(Boolean))) as string[];
       await sendNotifications(admin, {
         schoolId,
         recipientIds: [...roleRecipients, ...parentRecipients],
         title: `Class ${classRow.grade}${classRow.section ? `-${classRow.section}` : ''} promoted`,
         message: `Promoted ${(promotedStudents ?? []).length} students to grade ${nextGrade} for ${nextAcademicYear}.`,
         type: 'academic-year-rollover',
-        relatedId: nextClass.id
+        relatedId: (nextClass as { id: string }).id
       });
 
       return NextResponse.json({
@@ -359,7 +359,7 @@ export async function POST(request: Request) {
         .from('students')
         .update(
           {
-            class_id: nextClass.id,
+            class_id: (nextClass as { id: string }).id,
             grade: nextGrade,
             section: classRow.section,
             academic_year: targetAcademicYear
@@ -375,7 +375,7 @@ export async function POST(request: Request) {
 
       promotedClassesCount += 1;
       promotedStudentsCount += promotedStudents?.length ?? 0;
-      for (const row of promotedStudents ?? []) {
+      for (const row of (promotedStudents as { parent_id: string | null }[]) ?? []) {
         if (row.parent_id) {
           promotedStudentParentIds.push(row.parent_id);
         }
@@ -407,7 +407,7 @@ export async function POST(request: Request) {
       userId: profile.id,
       action: 'PROMOTE_ACADEMIC_YEAR',
       tableName: 'academic_year_rollovers',
-      recordId: rolloverRow?.id,
+      recordId: (rolloverRow as unknown as { id: string })?.id,
       newValues: {
         source_academic_year: sourceAcademicYear,
         target_academic_year: targetAcademicYear,
@@ -425,7 +425,7 @@ export async function POST(request: Request) {
       title: `Academic year rollover ${sourceAcademicYear} to ${targetAcademicYear}`,
       message: `Promoted ${promotedStudentsCount} students across ${promotedClassesCount} classes. ${skipped.length} classes were skipped.`,
       type: 'academic-year-rollover',
-      relatedId: rolloverRow?.id
+      relatedId: (rolloverRow as unknown as { id: string })?.id
     });
 
     return NextResponse.json({

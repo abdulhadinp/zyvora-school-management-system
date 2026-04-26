@@ -556,6 +556,41 @@ export type Database = {
           user_id?: string;
         };
       };
+      notifications: {
+        Row: {
+          created_at: string;
+          id: string;
+          is_read: boolean;
+          message: string | null;
+          recipient_id: string;
+          related_id: string | null;
+          school_id: string;
+          title: string;
+          type: string;
+        };
+        Insert: {
+          created_at?: string;
+          id?: string;
+          is_read?: boolean;
+          message?: string | null;
+          recipient_id: string;
+          related_id?: string | null;
+          school_id: string;
+          title: string;
+          type: string;
+        };
+        Update: {
+          created_at?: string;
+          id?: string;
+          is_read?: boolean;
+          message?: string | null;
+          recipient_id?: string;
+          related_id?: string | null;
+          school_id?: string;
+          title?: string;
+          type?: string;
+        };
+      };
     };
     Enums: {
       attendance_status: 'present' | 'absent' | 'late' | 'excused';

@@ -149,8 +149,10 @@ export default function FeesPage() {
 
   const today = new Date().toISOString().slice(0, 10);
 
-  const isOverdue = (row: FeeRow) =>
-    row.status !== 'paid' && !!row.due_date && row.due_date < today;
+  const isOverdue = useCallback(
+    (row: FeeRow) => row.status !== 'paid' && !!row.due_date && row.due_date < today,
+    [today]
+  );
 
   useEffect(() => {
     if (!selectedYear && academicYearOptions.length > 0) {

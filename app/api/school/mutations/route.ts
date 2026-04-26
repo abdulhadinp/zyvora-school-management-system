@@ -51,13 +51,13 @@ function buildYearToken(academicYear: string | null | undefined) {
   const parts = yearText.match(/\d{2,4}/g) ?? [];
 
   if (parts.length >= 2) {
-    const left = parts[0].slice(-2);
-    const right = parts[1].slice(-2);
+    const left = parts[0]!.slice(-2);
+    const right = parts[1]!.slice(-2);
     return `${left}${right}`;
   }
 
   if (parts.length === 1) {
-    const value = parts[0];
+    const value = parts[0]!;
     return value.length >= 2 ? value.slice(-2) : value.padStart(2, '0');
   }
 
@@ -104,7 +104,7 @@ async function generateStudentCode(
     throw new Error(error.message);
   }
 
-  const sequence = nextSequenceFromCodes((data ?? []).map((row) => row.student_code), prefix);
+  const sequence = nextSequenceFromCodes(((data as { student_code: string }[]) ?? []).map((row) => row.student_code), prefix);
   return `${prefix}${String(sequence).padStart(4, '0')}`;
 }
 
@@ -128,7 +128,7 @@ async function generateTeacherCode(
     throw new Error(error.message);
   }
 
-  const sequence = nextSequenceFromCodes((data ?? []).map((row) => row.employee_id), prefix);
+  const sequence = nextSequenceFromCodes(((data as { employee_id: string }[]) ?? []).map((row) => row.employee_id), prefix);
   return `${prefix}${String(sequence).padStart(4, '0')}`;
 }
 
@@ -244,7 +244,7 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: insertPayload.error }, { status: 400 });
       }
 
-      const { error } = await admin.from(table).insert(insertPayload.record as never);
+      const { error } = await admin.from(table).insert((insertPayload as { record: Record<string, unknown> }).record as never);
 
       if (error) {
         return NextResponse.json({ error: error.message }, { status: 400 });
@@ -268,12 +268,15 @@ export async function POST(request: Request) {
           if ('error' in normalized) {
             return NextResponse.json({ error: normalized.error }, { status: 400 });
           }
-          batch.push(normalized.record);
+          batch.push((normalized as { record: Record<string, unknown> }).record);
         }
       } else if (table === 'teachers') {
         for (const row of inputBatch) {
           const normalized = await normalizeTeacherRecord(admin, schoolId, row);
-          batch.push(normalized.record);
+          if ('error' in normalized) {
+            return NextResponse.json({ error: normalized.error }, { status: 400 });
+          }
+          batch.push((normalized as { record: Record<string, unknown> }).record);
         }
       } else {
         for (const row of inputBatch) {
@@ -309,7 +312,7 @@ export async function POST(request: Request) {
 
       const { error } = await admin
         .from(table)
-        .update(updatePayload.record as never)
+        .update((updatePayload as { record: Record<string, unknown> }).record as never)
         .eq('id', recordId)
         .eq('school_id', schoolId);
 

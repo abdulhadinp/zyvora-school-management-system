@@ -23,7 +23,7 @@ type FeeRow = Database['public']['Tables']['fees']['Row'];
 type NoticeRow = Database['public']['Tables']['notices']['Row'];
 type UserRow = Database['public']['Tables']['users']['Row'];
 
-type InsightDatasets = {
+export type InsightDatasets = {
   students: StudentRow[];
   teachers: TeacherRow[];
   classes: ClassRow[];
@@ -468,7 +468,7 @@ function buildClassSnapshots(
     .sort((left, right) => left.classLabel.localeCompare(right.classLabel, undefined, { numeric: true, sensitivity: 'base' }));
 }
 
-export async function fetchSchoolInsightDatasets(admin: SupabaseClient<Database>, schoolId: string) {
+export async function fetchSchoolInsightDatasets(admin: SupabaseClient<Database>, schoolId: string): Promise<InsightDatasets> {
   const attendanceStart = new Date();
   attendanceStart.setDate(attendanceStart.getDate() - ATTENDANCE_LOOKBACK_DAYS);
 
