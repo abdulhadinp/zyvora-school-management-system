@@ -1,0 +1,11 @@
+.next
+node_modules
+.env.local
+dist
+coverage
+*.log.next
+node_modules
+.env.local
+dist
+coverage
+*.log

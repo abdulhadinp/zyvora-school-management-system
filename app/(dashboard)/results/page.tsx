@@ -1,0 +1,585 @@
+'use client';
+
+import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
+import { BarChart3, Loader2, Save, Trash2 } from 'lucide-react';
+import { toast } from 'sonner';
+import { useAuth } from '@/hooks/useAuth';
+import { createClient } from '@/lib/supabase/client';
+import type { Database } from '@/types/database.types';
+
+const supabase = createClient();
+
+type ResultRow = Database['public']['Tables']['results']['Row'];
+type ResultInsert = Database['public']['Tables']['results']['Insert'];
+type StudentRow = Database['public']['Tables']['students']['Row'];
+type ExamRow = Database['public']['Tables']['exams']['Row'];
+type SubjectRow = Database['public']['Tables']['subjects']['Row'];
+type ClassRow = Database['public']['Tables']['classes']['Row'];
+
+type ResultWithRelations = ResultRow & {
+  students?: Pick<StudentRow, 'full_name' | 'grade' | 'section'> | null;
+  exams?: Pick<ExamRow, 'name' | 'academic_year'> | null;
+  subjects?: Pick<SubjectRow, 'name' | 'code'> | null;
+};
+
+type DraftMark = {
+  marksObtained: string;
+  fullMarks: string;
+  grade: string;
+  remarks: string;
+};
+
+const defaultDraft: DraftMark = {
+  marksObtained: '',
+  fullMarks: '100',
+  grade: '',
+  remarks: ''
+};
+
+export default function ResultsPage() {
+  return (
+    <Suspense fallback={<ResultsFallback />}>
+      <ResultsPageContent />
+    </Suspense>
+  );
+}
+
+function ResultsPageContent() {
+  const { school } = useAuth();
+  const searchParams = useSearchParams();
+
+  const [results, setResults] = useState<ResultWithRelations[]>([]);
+  const [students, setStudents] = useState<StudentRow[]>([]);
+  const [classes, setClasses] = useState<ClassRow[]>([]);
+  const [exams, setExams] = useState<ExamRow[]>([]);
+  const [subjects, setSubjects] = useState<SubjectRow[]>([]);
+
+  const [loading, setLoading] = useState(true);
+  const [savingStudentId, setSavingStudentId] = useState<string | null>(null);
+  const [selectedYear, setSelectedYear] = useState('');
+  const [selectedClassId, setSelectedClassId] = useState('');
+  const [selectedExamId, setSelectedExamId] = useState('');
+  const [selectedSubjectId, setSelectedSubjectId] = useState('');
+  const [draftRows, setDraftRows] = useState<Record<string, DraftMark>>({});
+
+  const fetchData = useCallback(async () => {
+    if (!school?.id) {
+      setResults([]);
+      setStudents([]);
+      setClasses([]);
+      setExams([]);
+      setSubjects([]);
+      setLoading(false);
+      return;
+    }
+
+    setLoading(true);
+    const { data: sessionData } = await supabase.auth.getSession();
+    const accessToken = sessionData.session?.access_token ?? '';
+
+    const [resultsResponse, studentsResponse, classesResponse, examsResponse, subjectsResponse] = await Promise.all([
+      fetch('/api/school/records?resource=results', {
+        method: 'GET',
+        headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined,
+        cache: 'no-store'
+      }),
+      fetch('/api/school/records?resource=students', {
+        method: 'GET',
+        headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined,
+        cache: 'no-store'
+      }),
+      fetch('/api/school/records?resource=classes', {
+        method: 'GET',
+        headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined,
+        cache: 'no-store'
+      }),
+      fetch('/api/school/records?resource=exams', {
+        method: 'GET',
+        headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined,
+        cache: 'no-store'
+      }),
+      fetch('/api/school/records?resource=subjects', {
+        method: 'GET',
+        headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined,
+        cache: 'no-store'
+      })
+    ]);
+
+    const resultsPayload = (await resultsResponse.json()) as { rows?: ResultWithRelations[]; error?: string };
+    const studentsPayload = (await studentsResponse.json()) as { rows?: StudentRow[]; error?: string };
+    const classesPayload = (await classesResponse.json()) as { rows?: ClassRow[]; error?: string };
+    const examsPayload = (await examsResponse.json()) as { rows?: ExamRow[]; error?: string };
+    const subjectsPayload = (await subjectsResponse.json()) as { rows?: SubjectRow[]; error?: string };
+
+    if (!resultsResponse.ok) toast.error(resultsPayload.error ?? 'Unable to load results.');
+    if (!studentsResponse.ok) toast.error(studentsPayload.error ?? 'Unable to load students.');
+    if (!classesResponse.ok) toast.error(classesPayload.error ?? 'Unable to load classes.');
+    if (!examsResponse.ok) toast.error(examsPayload.error ?? 'Unable to load exams.');
+    if (!subjectsResponse.ok) toast.error(subjectsPayload.error ?? 'Unable to load subjects.');
+
+    setResults(resultsPayload.rows ?? []);
+    setStudents(studentsPayload.rows ?? []);
+    setClasses(classesPayload.rows ?? []);
+    setExams(examsPayload.rows ?? []);
+    setSubjects(subjectsPayload.rows ?? []);
+    setLoading(false);
+  }, [school?.id]);
+
+  useEffect(() => {
+    void fetchData();
+  }, [fetchData]);
+
+  const academicYearOptions = useMemo(() => {
+    return Array.from(new Set(classes.map((row) => row.academic_year).filter(Boolean))).sort((a, b) => b.localeCompare(a));
+  }, [classes]);
+
+  const classOptions = useMemo(() => {
+    return classes
+      .filter((row) => !selectedYear || row.academic_year === selectedYear)
+      .sort((a, b) => {
+        const gradeCompare = String(a.grade).localeCompare(String(b.grade), undefined, { numeric: true });
+        if (gradeCompare !== 0) {
+          return gradeCompare;
+        }
+        return String(a.section ?? '').localeCompare(String(b.section ?? ''));
+      });
+  }, [classes, selectedYear]);
+
+  const filteredStudents = useMemo(() => {
+    if (!selectedClassId) {
+      return [] as StudentRow[];
+    }
+
+    return students
+      .filter((student) => student.class_id === selectedClassId)
+      .sort((a, b) => a.full_name.localeCompare(b.full_name));
+  }, [selectedClassId, students]);
+
+  const existingResultByStudent = useMemo(() => {
+    const nextMap = new Map<string, ResultWithRelations>();
+
+    if (!selectedExamId || !selectedSubjectId) {
+      return nextMap;
+    }
+
+    for (const row of results) {
+      if (row.exam_id === selectedExamId && row.subject_id === selectedSubjectId) {
+        nextMap.set(row.student_id, row);
+      }
+    }
+
+    return nextMap;
+  }, [results, selectedExamId, selectedSubjectId]);
+
+  useEffect(() => {
+    if (!classes.length) {
+      return;
+    }
+
+    if (selectedYear) {
+      return;
+    }
+
+    const yearFromQuery = searchParams.get('academicYear') ?? '';
+    const fallbackYear = yearFromQuery || classes[0]?.academic_year || '';
+    if (fallbackYear) {
+      setSelectedYear(fallbackYear);
+    }
+  }, [classes, searchParams, selectedYear]);
+
+  useEffect(() => {
+    if (!classOptions.length) {
+      setSelectedClassId('');
+      return;
+    }
+
+    if (selectedClassId && classOptions.some((row) => row.id === selectedClassId)) {
+      return;
+    }
+
+    const classIdFromQuery = searchParams.get('classId') ?? '';
+    if (classIdFromQuery && classOptions.some((row) => row.id === classIdFromQuery)) {
+      setSelectedClassId(classIdFromQuery);
+      return;
+    }
+
+    const gradeFromQuery = searchParams.get('grade') ?? '';
+    const sectionFromQuery = searchParams.get('section') ?? '';
+    const matchedClass = classOptions.find((row) => {
+      const gradeMatches = !gradeFromQuery || row.grade === gradeFromQuery;
+      const sectionMatches = !sectionFromQuery || sectionFromQuery === 'all' || (row.section ?? '') === sectionFromQuery;
+      return gradeMatches && sectionMatches;
+    });
+
+    setSelectedClassId(matchedClass?.id ?? classOptions[0]?.id ?? '');
+  }, [classOptions, searchParams, selectedClassId]);
+
+  useEffect(() => {
+    if (!selectedExamId && exams.length > 0) {
+      setSelectedExamId(exams[0].id);
+    }
+  }, [exams, selectedExamId]);
+
+  useEffect(() => {
+    if (!selectedSubjectId && subjects.length > 0) {
+      setSelectedSubjectId(subjects[0].id);
+    }
+  }, [selectedSubjectId, subjects]);
+
+  useEffect(() => {
+    const nextDraftRows: Record<string, DraftMark> = {};
+
+    for (const student of filteredStudents) {
+      const existing = existingResultByStudent.get(student.id);
+      nextDraftRows[student.id] = existing
+        ? {
+            marksObtained: String(existing.marks_obtained),
+            fullMarks: String(existing.full_marks),
+            grade: existing.grade ?? '',
+            remarks: existing.remarks ?? ''
+          }
+        : { ...defaultDraft };
+    }
+
+    setDraftRows(nextDraftRows);
+  }, [existingResultByStudent, filteredStudents]);
+
+  const setDraftField = (studentId: string, field: keyof DraftMark, value: string) => {
+    setDraftRows((current) => ({
+      ...current,
+      [studentId]: {
+        ...(current[studentId] ?? defaultDraft),
+        [field]: value
+      }
+    }));
+  };
+
+  const saveRow = async (student: StudentRow) => {
+    if (!school?.id) {
+      toast.error('School context unavailable.');
+      return;
+    }
+
+    if (!selectedClassId || !selectedExamId || !selectedSubjectId) {
+      toast.error('Select year, class, exam, and subject first.');
+      return;
+    }
+
+    const draft = draftRows[student.id] ?? defaultDraft;
+    const marksObtained = Number(draft.marksObtained);
+    const fullMarks = Number(draft.fullMarks);
+
+    if (!Number.isFinite(marksObtained) || !Number.isFinite(fullMarks) || fullMarks <= 0 || marksObtained < 0) {
+      toast.error(`Enter valid marks for ${student.full_name}.`);
+      return;
+    }
+
+    setSavingStudentId(student.id);
+
+    const payload: ResultInsert = {
+      school_id: school.id,
+      student_id: student.id,
+      exam_id: selectedExamId,
+      subject_id: selectedSubjectId,
+      marks_obtained: marksObtained,
+      full_marks: fullMarks,
+      grade: draft.grade.trim() || null,
+      remarks: draft.remarks.trim() || null
+    };
+
+    const existing = existingResultByStudent.get(student.id);
+    const { data: sessionData } = await supabase.auth.getSession();
+    const accessToken = sessionData.session?.access_token ?? '';
+
+    const response = await fetch('/api/school/mutations', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {})
+      },
+      body: JSON.stringify({
+        table: 'results',
+        operation: existing ? 'update' : 'insert',
+        recordId: existing?.id,
+        record: payload
+      })
+    });
+
+    const responsePayload = (await response.json()) as { error?: string };
+    if (!response.ok) {
+      toast.error(responsePayload.error ?? 'Unable to save result.');
+      setSavingStudentId(null);
+      return;
+    }
+
+    toast.success(existing ? `${student.full_name} result updated.` : `${student.full_name} result saved.`);
+    setSavingStudentId(null);
+    void fetchData();
+  };
+
+  const deleteRow = async (student: StudentRow) => {
+    const existing = existingResultByStudent.get(student.id);
+    if (!existing) {
+      return;
+    }
+
+    if (!window.confirm(`Delete result for ${student.full_name}?`)) {
+      return;
+    }
+
+    setSavingStudentId(student.id);
+
+    const { data: sessionData } = await supabase.auth.getSession();
+    const accessToken = sessionData.session?.access_token ?? '';
+
+    const response = await fetch('/api/school/mutations', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {})
+      },
+      body: JSON.stringify({
+        table: 'results',
+        operation: 'delete',
+        recordId: existing.id
+      })
+    });
+
+    const responsePayload = (await response.json()) as { error?: string };
+    if (!response.ok) {
+      toast.error(responsePayload.error ?? 'Unable to delete result.');
+      setSavingStudentId(null);
+      return;
+    }
+
+    toast.success(`${student.full_name} result deleted.`);
+    setSavingStudentId(null);
+    void fetchData();
+  };
+
+  const selectedExam = exams.find((row) => row.id === selectedExamId);
+  const selectedSubject = subjects.find((row) => row.id === selectedSubjectId);
+
+  return (
+    <div className="space-y-6">
+      <section className="rounded-[2rem] border border-slate-200 bg-white p-6 shadow-soft lg:p-8">
+        <div className="space-y-4">
+          <div>
+            <div className="inline-flex items-center gap-2 rounded-full bg-brand-50 px-4 py-2 text-sm font-semibold text-brand-700">
+              <BarChart3 className="h-4 w-4" />
+              Results
+            </div>
+            <h1 className="mt-4 font-heading text-4xl font-semibold text-slate-950">Result Management</h1>
+            <p className="mt-3 text-slate-600">Select year and class, then update all student marks in spreadsheet view.</p>
+          </div>
+
+          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+            <label className="space-y-2 text-sm font-semibold text-slate-700">
+              Academic Year
+              <select
+                value={selectedYear}
+                onChange={(event) => setSelectedYear(event.target.value)}
+                className="w-full rounded-2xl border border-slate-200 px-4 py-3 text-sm text-slate-700"
+              >
+                <option value="">Select year</option>
+                {academicYearOptions.map((year) => (
+                  <option key={year} value={year}>
+                    {year}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="space-y-2 text-sm font-semibold text-slate-700">
+              Class
+              <select
+                value={selectedClassId}
+                onChange={(event) => setSelectedClassId(event.target.value)}
+                className="w-full rounded-2xl border border-slate-200 px-4 py-3 text-sm text-slate-700"
+              >
+                <option value="">Select class</option>
+                {classOptions.map((row) => (
+                  <option key={row.id} value={row.id}>
+                    {row.grade}
+                    {row.section ? `-${row.section}` : ''}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="space-y-2 text-sm font-semibold text-slate-700">
+              Exam
+              <select
+                value={selectedExamId}
+                onChange={(event) => setSelectedExamId(event.target.value)}
+                className="w-full rounded-2xl border border-slate-200 px-4 py-3 text-sm text-slate-700"
+              >
+                <option value="">Select exam</option>
+                {exams.map((row) => (
+                  <option key={row.id} value={row.id}>
+                    {row.name} ({row.academic_year})
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="space-y-2 text-sm font-semibold text-slate-700">
+              Subject
+              <select
+                value={selectedSubjectId}
+                onChange={(event) => setSelectedSubjectId(event.target.value)}
+                className="w-full rounded-2xl border border-slate-200 px-4 py-3 text-sm text-slate-700"
+              >
+                <option value="">Select subject</option>
+                {subjects.map((row) => (
+                  <option key={row.id} value={row.id}>
+                    {row.name}
+                    {row.code ? ` (${row.code})` : ''}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+        </div>
+      </section>
+
+      <section className="overflow-hidden rounded-[2rem] border border-slate-200 bg-white shadow-soft">
+        <div className="border-b border-slate-200 px-5 py-4">
+          <p className="text-sm font-semibold text-slate-700">
+            {selectedExam ? `${selectedExam.name}` : 'Exam not selected'}
+            {' · '}
+            {selectedSubject ? `${selectedSubject.name}` : 'Subject not selected'}
+          </p>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="min-w-full divide-y divide-slate-200">
+            <thead className="bg-slate-50">
+              <tr>
+                <th className="px-5 py-4 text-left text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">Student</th>
+                <th className="px-5 py-4 text-left text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">Marks Obtained</th>
+                <th className="px-5 py-4 text-left text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">Full Marks</th>
+                <th className="px-5 py-4 text-left text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">Percent</th>
+                <th className="px-5 py-4 text-left text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">Grade</th>
+                <th className="px-5 py-4 text-left text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">Remarks</th>
+                <th className="px-5 py-4 text-right text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-200">
+              {loading ? (
+                <tr>
+                  <td colSpan={7} className="px-5 py-10 text-center text-sm text-slate-500">
+                    <span className="inline-flex items-center gap-2">
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      Loading results...
+                    </span>
+                  </td>
+                </tr>
+              ) : !selectedClassId ? (
+                <tr>
+                  <td colSpan={7} className="px-5 py-10 text-center text-sm text-slate-500">
+                    Select year and class to begin bulk result entry.
+                  </td>
+                </tr>
+              ) : filteredStudents.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="px-5 py-10 text-center text-sm text-slate-500">
+                    No students found for this class.
+                  </td>
+                </tr>
+              ) : (
+                filteredStudents.map((student) => {
+                  const draft = draftRows[student.id] ?? defaultDraft;
+                  const full = Number(draft.fullMarks);
+                  const obtained = Number(draft.marksObtained);
+                  const percent = full > 0 && Number.isFinite(obtained) ? ((obtained / full) * 100).toFixed(2) : '0.00';
+                  const hasSavedRow = existingResultByStudent.has(student.id);
+                  const rowSaving = savingStudentId === student.id;
+
+                  return (
+                    <tr key={student.id}>
+                      <td className="px-5 py-4">
+                        <p className="font-semibold text-slate-900">{student.full_name}</p>
+                        <p className="text-xs text-slate-500">
+                          Grade {student.grade}
+                          {student.section ? `-${student.section}` : ''}
+                        </p>
+                      </td>
+                      <td className="px-5 py-4">
+                        <input
+                          type="number"
+                          step="0.01"
+                          value={draft.marksObtained}
+                          onChange={(event) => setDraftField(student.id, 'marksObtained', event.target.value)}
+                          className="w-28 rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-700"
+                        />
+                      </td>
+                      <td className="px-5 py-4">
+                        <input
+                          type="number"
+                          step="0.01"
+                          value={draft.fullMarks}
+                          onChange={(event) => setDraftField(student.id, 'fullMarks', event.target.value)}
+                          className="w-28 rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-700"
+                        />
+                      </td>
+                      <td className="px-5 py-4 text-sm font-semibold text-slate-700">{percent}%</td>
+                      <td className="px-5 py-4">
+                        <input
+                          value={draft.grade}
+                          onChange={(event) => setDraftField(student.id, 'grade', event.target.value)}
+                          placeholder="A+"
+                          className="w-20 rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-700"
+                        />
+                      </td>
+                      <td className="px-5 py-4">
+                        <input
+                          value={draft.remarks}
+                          onChange={(event) => setDraftField(student.id, 'remarks', event.target.value)}
+                          placeholder="Optional remarks"
+                          className="w-full min-w-56 rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-700"
+                        />
+                      </td>
+                      <td className="px-5 py-4">
+                        <div className="flex justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => void saveRow(student)}
+                            disabled={rowSaving}
+                            className="inline-flex items-center gap-1 rounded-full border border-brand-200 px-3 py-1.5 text-xs font-semibold text-brand-700 disabled:opacity-60"
+                          >
+                            {rowSaving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+                            {hasSavedRow ? 'Update' : 'Save'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void deleteRow(student)}
+                            disabled={!hasSavedRow || rowSaving}
+                            className="inline-flex items-center gap-1 rounded-full border border-rose-200 px-3 py-1.5 text-xs font-semibold text-rose-700 disabled:opacity-50"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" /> Delete
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function ResultsFallback() {
+  return (
+    <div className="rounded-[2rem] border border-slate-200 bg-white p-10 text-center shadow-soft">
+      <span className="inline-flex items-center gap-2 text-sm font-medium text-slate-600">
+        <Loader2 className="h-4 w-4 animate-spin" />
+        Loading results...
+      </span>
+    </div>
+  );
+}

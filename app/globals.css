@@ -1,0 +1,51 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: light;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  @apply bg-slate-50 text-slate-900 font-sans antialiased;
+}
+
+::selection {
+  background: rgba(37, 99, 235, 0.16);
+  color: #1e3a8a;
+}
+
+.text-balance {
+  text-wrap: balance;
+}@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: light;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  @apply bg-slate-50 text-slate-900 font-sans antialiased;
+}
+
+::selection {
+  background: rgba(37, 99, 235, 0.16);
+  color: #1e3a8a;
+}
+
+.text-balance {
+  text-wrap: balance;
+}
+
+.input-base {
+  @apply w-full bg-transparent text-sm text-slate-900 outline-none placeholder:text-slate-400;
+}

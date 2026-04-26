@@ -1,0 +1,1145 @@
+'use client';
+
+import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
+import { ChangeEvent, useCallback, useEffect, useMemo, useState } from 'react';
+import { useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import {
+  FileUp,
+  Filter,
+  Loader2,
+  Pencil,
+  Plus,
+  Search,
+  Trash2,
+  UserPlus,
+  Users
+} from 'lucide-react';
+import { toast } from 'sonner';
+import { useAuth } from '@/hooks/useAuth';
+import { createClient } from '@/lib/supabase/client';
+import { studentFormSchema, type StudentFormValues } from '@/lib/validations/student';
+import type { StudentManagementPayload, StudentManagementRecord } from '@/lib/school/contracts';
+import type { Database } from '@/types/database.types';
+
+const supabase = createClient();
+const PAGE_SIZE = 12;
+
+type StudentInsert = Database['public']['Tables']['students']['Insert'];
+type ParentRow = Pick<Database['public']['Tables']['users']['Row'], 'id' | 'full_name' | 'phone' | 'is_active' | 'created_at'>;
+
+const defaultValues: StudentFormValues = {
+  fullName: '',
+  classId: '',
+  studentCode: '',
+  rollNo: '',
+  grade: '',
+  section: '',
+  dob: '',
+  gender: '',
+  email: '',
+  phone: '',
+  address: '',
+  bloodGroup: '',
+  parentId: '',
+  admissionDate: '',
+  medicalNotes: '',
+  transportRoute: '',
+  emergencyContactName: '',
+  emergencyContactPhone: '',
+  notes: '',
+  isActive: true
+};
+
+function sanitizeCsvHeader(header: string) {
+  return header.trim().toLowerCase().replace(/\s+/g, '_');
+}
+
+function parseCsvLine(line: string) {
+  const values: string[] = [];
+  let current = '';
+  let inQuotes = false;
+
+  for (let index = 0; index < line.length; index += 1) {
+    const char = line[index];
+
+    if (char === '"') {
+      inQuotes = !inQuotes;
+      continue;
+    }
+
+    if (char === ',' && !inQuotes) {
+      values.push(current.trim());
+      current = '';
+      continue;
+    }
+
+    current += char;
+  }
+
+  values.push(current.trim());
+  return values;
+}
+
+export default function StudentsPage() {
+  const { school, loading } = useAuth();
+  const searchParams = useSearchParams();
+  const [payload, setPayload] = useState<StudentManagementPayload | null>(null);
+  const [parents, setParents] = useState<ParentRow[]>([]);
+  const [isFetching, setIsFetching] = useState(true);
+  const [isSaving, setIsSaving] = useState(false);
+  const [isImporting, setIsImporting] = useState(false);
+  const [formOpen, setFormOpen] = useState(false);
+  const [editingStudent, setEditingStudent] = useState<StudentManagementRecord | null>(null);
+  const [viewMode, setViewMode] = useState<'classwise' | 'list'>('list');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [gradeFilter, setGradeFilter] = useState('all');
+  const [classFilter, setClassFilter] = useState('all');
+  const [academicYearFilter, setAcademicYearFilter] = useState('all');
+  const [sectionFilter, setSectionFilter] = useState('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive'>('all');
+  const [genderFilter, setGenderFilter] = useState('all');
+  const [riskFilter, setRiskFilter] = useState<'all' | 'low' | 'medium' | 'high'>('all');
+  const [feeFilter, setFeeFilter] = useState<'all' | 'clear' | 'attention' | 'critical'>('all');
+  const [parentFilter, setParentFilter] = useState<'all' | 'linked' | 'unlinked'>('all');
+  const [sortBy, setSortBy] = useState<'risk' | 'name' | 'attendance' | 'score' | 'fees'>('risk');
+  const [page, setPage] = useState(1);
+
+  useEffect(() => {
+    const urlClass = searchParams.get('classFilter');
+    const urlYear = searchParams.get('academicYearFilter');
+    const urlGrade = searchParams.get('gradeFilter');
+    const urlSection = searchParams.get('sectionFilter');
+
+    if (urlClass) {
+      setClassFilter(urlClass);
+    }
+    if (urlYear) {
+      setAcademicYearFilter(urlYear);
+    }
+    if (urlGrade) {
+      setGradeFilter(urlGrade);
+    }
+    if (urlSection) {
+      setSectionFilter(urlSection);
+    }
+  }, [searchParams]);
+
+  const {
+    register,
+    handleSubmit,
+    reset,
+    watch,
+    formState: { errors }
+  } = useForm<StudentFormValues>({
+    resolver: zodResolver(studentFormSchema),
+    defaultValues
+  });
+  const watchClassId = watch('classId');
+
+  const fetchStudents = useCallback(async () => {
+    if (!school?.id) {
+      setPayload(null);
+      setParents([]);
+      setIsFetching(false);
+      return;
+    }
+
+    setIsFetching(true);
+    const { data: sessionData } = await supabase.auth.getSession();
+    const accessToken = sessionData.session?.access_token ?? '';
+    const params = new URLSearchParams({ resource: 'students' });
+
+    if (classFilter !== 'all') {
+      params.set('classId', classFilter);
+    }
+
+    if (academicYearFilter !== 'all') {
+      params.set('academicYear', academicYearFilter);
+    }
+
+    const [studentResponse, parentResponse] = await Promise.all([
+      fetch(`/api/school/insights?${params.toString()}`, {
+        method: 'GET',
+        headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined,
+        cache: 'no-store'
+      }),
+      fetch('/api/parents', {
+        method: 'GET',
+        headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined,
+        cache: 'no-store'
+      })
+    ]);
+
+    const studentPayload = (await studentResponse.json()) as StudentManagementPayload & { error?: string };
+    const parentPayload = (await parentResponse.json()) as { parents?: ParentRow[]; error?: string };
+
+    if (!studentResponse.ok) {
+      toast.error(studentPayload.error ?? 'Unable to load students.');
+      setPayload(null);
+      setIsFetching(false);
+      return;
+    }
+
+    if (!parentResponse.ok) {
+      toast.error(parentPayload.error ?? 'Unable to load parents.');
+    }
+
+    setPayload(studentPayload);
+    setParents(parentPayload.parents ?? []);
+    setIsFetching(false);
+  }, [academicYearFilter, classFilter, school?.id]);
+
+  useEffect(() => {
+    if (loading) {
+      return;
+    }
+
+    void fetchStudents();
+  }, [fetchStudents, loading]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [academicYearFilter, classFilter, feeFilter, genderFilter, gradeFilter, parentFilter, riskFilter, searchQuery, sectionFilter, sortBy, statusFilter, viewMode]);
+
+  const allStudents = useMemo(() => payload?.students ?? [], [payload?.students]);
+  const classOptions = useMemo(() => payload?.classes ?? [], [payload?.classes]);
+  const academicYearOptions = useMemo(() => payload?.academicYears ?? [], [payload?.academicYears]);
+  const summary = payload?.summary;
+
+  const gradeOptions = useMemo(() => {
+    if (school?.grades_offered?.length) {
+      return school.grades_offered;
+    }
+
+    return Array.from(new Set(allStudents.map((student) => student.grade).filter(Boolean)));
+  }, [allStudents, school?.grades_offered]);
+
+  const sectionOptions = useMemo(
+    () => Array.from(new Set(allStudents.map((student) => student.section).filter((value): value is string => Boolean(value)))),
+    [allStudents]
+  );
+
+  const genderOptions = useMemo(
+    () => Array.from(new Set(allStudents.map((student) => student.gender).filter((value): value is string => Boolean(value)))),
+    [allStudents]
+  );
+
+  const filteredStudents = useMemo(() => {
+    const normalizedQuery = searchQuery.trim().toLowerCase();
+
+    const nextRows = allStudents.filter((student) => {
+      if (normalizedQuery) {
+        const haystack = [
+          student.full_name,
+          student.student_code ?? '',
+          student.roll_no ?? '',
+          student.parentName ?? '',
+          student.phone ?? '',
+          student.email ?? ''
+        ]
+          .join(' ')
+          .toLowerCase();
+
+        if (!haystack.includes(normalizedQuery)) {
+          return false;
+        }
+      }
+
+      if (gradeFilter !== 'all' && student.grade !== gradeFilter) {
+        return false;
+      }
+
+      if (classFilter !== 'all' && student.class_id !== classFilter) {
+        return false;
+      }
+
+      if (academicYearFilter !== 'all' && (student.classAcademicYear ?? '') !== academicYearFilter) {
+        return false;
+      }
+
+      if (sectionFilter !== 'all' && (student.section ?? '') !== sectionFilter) {
+        return false;
+      }
+
+      if (statusFilter === 'active' && !student.is_active) {
+        return false;
+      }
+
+      if (statusFilter === 'inactive' && student.is_active) {
+        return false;
+      }
+
+      if (genderFilter !== 'all' && (student.gender ?? '') !== genderFilter) {
+        return false;
+      }
+
+      if (riskFilter !== 'all' && student.riskLevel !== riskFilter) {
+        return false;
+      }
+
+      if (feeFilter !== 'all' && student.feeStanding !== feeFilter) {
+        return false;
+      }
+
+      if (parentFilter === 'linked' && !student.parentName) {
+        return false;
+      }
+
+      if (parentFilter === 'unlinked' && student.parentName) {
+        return false;
+      }
+
+      return true;
+    });
+
+    return nextRows.sort((left, right) => {
+      if (sortBy === 'name') {
+        return left.full_name.localeCompare(right.full_name, undefined, { sensitivity: 'base' });
+      }
+
+      if (sortBy === 'attendance') {
+        return right.attendanceRate - left.attendanceRate;
+      }
+
+      if (sortBy === 'score') {
+        return (right.averageScore ?? -1) - (left.averageScore ?? -1);
+      }
+
+      if (sortBy === 'fees') {
+        return right.outstandingBalance - left.outstandingBalance;
+      }
+
+      const weight = { high: 0, medium: 1, low: 2 } as const;
+      const riskDelta = weight[left.riskLevel] - weight[right.riskLevel];
+
+      if (riskDelta !== 0) {
+        return riskDelta;
+      }
+
+      return left.full_name.localeCompare(right.full_name, undefined, { sensitivity: 'base' });
+    });
+  }, [academicYearFilter, allStudents, classFilter, feeFilter, genderFilter, gradeFilter, parentFilter, riskFilter, searchQuery, sectionFilter, sortBy, statusFilter]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredStudents.length / PAGE_SIZE));
+  const pagedStudents = useMemo(
+    () => filteredStudents.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),
+    [filteredStudents, page]
+  );
+
+  const classGroups = useMemo(() => {
+    const groups = new Map<
+      string,
+      {
+        classLabel: string;
+        students: StudentManagementRecord[];
+        attendanceRate: number;
+        averageScore: number | null;
+        highRiskCount: number;
+      }
+    >();
+
+    for (const student of filteredStudents) {
+      const current = groups.get(student.classLabel) ?? {
+        classLabel: student.classLabel,
+        students: [],
+        attendanceRate: 0,
+        averageScore: null,
+        highRiskCount: 0
+      };
+
+      current.students.push(student);
+      groups.set(student.classLabel, current);
+    }
+
+    return Array.from(groups.values())
+      .map((group) => {
+        const studentsWithResults = group.students.filter((student) => student.averageScore !== null);
+        return {
+          ...group,
+          attendanceRate:
+            group.students.length > 0
+              ? Number(
+                  (
+                    group.students.reduce((sum, student) => sum + student.attendanceRate, 0) / group.students.length
+                  ).toFixed(1)
+                )
+              : 0,
+          averageScore:
+            studentsWithResults.length > 0
+              ? Number(
+                  (
+                    studentsWithResults.reduce((sum, student) => sum + (student.averageScore ?? 0), 0) /
+                    studentsWithResults.length
+                  ).toFixed(1)
+                )
+              : null,
+          highRiskCount: group.students.filter((student) => student.riskLevel === 'high').length
+        };
+      })
+      .sort((left, right) => left.classLabel.localeCompare(right.classLabel, undefined, { numeric: true, sensitivity: 'base' }));
+  }, [filteredStudents]);
+
+  const openCreateForm = () => {
+    setEditingStudent(null);
+    reset(defaultValues);
+    setFormOpen(true);
+  };
+
+  const openEditForm = (student: StudentManagementRecord) => {
+    setEditingStudent(student);
+    reset({
+      fullName: student.full_name,
+      classId: student.class_id ?? '',
+      studentCode: student.student_code ?? '',
+      rollNo: student.roll_no ?? '',
+      grade: student.grade,
+      section: student.section ?? '',
+      dob: student.dob ?? '',
+      gender: student.gender ?? '',
+      email: student.email ?? '',
+      phone: student.phone ?? '',
+      address: student.address ?? '',
+      bloodGroup: student.blood_group ?? '',
+      parentId: student.parent_id ?? '',
+      admissionDate: student.admission_date ?? '',
+      medicalNotes: student.medical_notes ?? '',
+      transportRoute: student.transport_route ?? '',
+      emergencyContactName: student.emergency_contact_name ?? '',
+      emergencyContactPhone: student.emergency_contact_phone ?? '',
+      notes: student.notes ?? '',
+      isActive: student.is_active
+    });
+    setFormOpen(true);
+  };
+
+  const closeForm = () => {
+    setEditingStudent(null);
+    setFormOpen(false);
+    reset(defaultValues);
+  };
+
+  const onSubmit = handleSubmit(async (values) => {
+    if (!school?.id) {
+      toast.error('School context is unavailable.');
+      return;
+    }
+
+    setIsSaving(true);
+
+    const selectedClass = classOptions.find((classRow) => classRow.id === values.classId);
+
+    if (!selectedClass) {
+      toast.error('Please select a valid class for this student.');
+      setIsSaving(false);
+      return;
+    }
+
+    const record: StudentInsert = {
+      school_id: school.id,
+      class_id: selectedClass.id,
+      academic_year: selectedClass.academicYear,
+      full_name: values.fullName,
+      student_code: values.studentCode?.trim() || null,
+      roll_no: values.rollNo?.trim() || null,
+      grade: selectedClass.grade,
+      section: selectedClass.section,
+      dob: values.dob || null,
+      gender: values.gender?.trim() || null,
+      email: values.email?.trim() || null,
+      phone: values.phone?.trim() || null,
+      address: values.address?.trim() || null,
+      blood_group: values.bloodGroup?.trim() || null,
+      parent_id: values.parentId?.trim() || null,
+      admission_date: values.admissionDate || null,
+      medical_notes: values.medicalNotes?.trim() || null,
+      transport_route: values.transportRoute?.trim() || null,
+      emergency_contact_name: values.emergencyContactName?.trim() || null,
+      emergency_contact_phone: values.emergencyContactPhone?.trim() || null,
+      notes: values.notes?.trim() || null,
+      is_active: values.isActive
+    };
+
+    const { data: sessionData } = await supabase.auth.getSession();
+    const accessToken = sessionData.session?.access_token ?? '';
+    const response = await fetch('/api/school/mutations', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {})
+      },
+      body: JSON.stringify({
+        table: 'students',
+        operation: editingStudent ? 'update' : 'insert',
+        recordId: editingStudent?.id,
+        record
+      })
+    });
+
+    const result = (await response.json()) as { error?: string };
+
+    if (!response.ok) {
+      toast.error(result.error ?? 'Unable to save student.');
+      setIsSaving(false);
+      return;
+    }
+
+    toast.success(editingStudent ? 'Student updated successfully.' : 'Student added successfully.');
+    closeForm();
+    setIsSaving(false);
+    void fetchStudents();
+  });
+
+  const deleteStudent = async (student: StudentManagementRecord) => {
+    if (!window.confirm(`Delete ${student.full_name}? This action cannot be undone.`)) {
+      return;
+    }
+
+    const { data: sessionData } = await supabase.auth.getSession();
+    const accessToken = sessionData.session?.access_token ?? '';
+    const response = await fetch('/api/school/mutations', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {})
+      },
+      body: JSON.stringify({
+        table: 'students',
+        operation: 'delete',
+        recordId: student.id
+      })
+    });
+
+    const result = (await response.json()) as { error?: string };
+
+    if (!response.ok) {
+      toast.error(result.error ?? 'Unable to delete student.');
+      return;
+    }
+
+    toast.success('Student deleted successfully.');
+    void fetchStudents();
+  };
+
+  const importCsv = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+
+    if (!file || !school?.id) {
+      return;
+    }
+
+    setIsImporting(true);
+
+    try {
+      const text = await file.text();
+      const lines = text
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter(Boolean);
+
+      if (lines.length < 2) {
+        toast.error('CSV must include a header row and at least one student.');
+        setIsImporting(false);
+        return;
+      }
+
+      const headers = parseCsvLine(lines[0]).map(sanitizeCsvHeader);
+      const rows = lines.slice(1);
+      const classById = new Map(classOptions.map((classRow) => [classRow.id, classRow]));
+      const classByComposite = new Map(
+        classOptions.map((classRow) => [
+          `${classRow.grade.toLowerCase()}::${(classRow.section ?? '').toLowerCase()}::${classRow.academicYear.toLowerCase()}`,
+          classRow
+        ])
+      );
+      const records = rows.reduce<StudentInsert[]>((acc, line) => {
+          const values = parseCsvLine(line);
+          const rowRecord: Record<string, string> = {};
+
+          headers.forEach((header, index) => {
+            rowRecord[header] = values[index] ?? '';
+          });
+
+          const fullName = rowRecord.full_name || rowRecord.name || rowRecord.student_name;
+          const classIdFromCsv = rowRecord.class_id;
+          const classFromId = classIdFromCsv ? classById.get(classIdFromCsv) : null;
+          const classFromComposite =
+            rowRecord.grade && rowRecord.academic_year
+              ? classByComposite.get(
+                  `${rowRecord.grade.toLowerCase()}::${(rowRecord.section ?? '').toLowerCase()}::${rowRecord.academic_year.toLowerCase()}`
+                )
+              : null;
+          const selectedClass = classFromId ?? classFromComposite ?? null;
+
+          if (!fullName || !selectedClass) {
+            return acc;
+          }
+
+          acc.push({
+            school_id: school.id,
+            class_id: selectedClass.id,
+            academic_year: selectedClass.academicYear,
+            full_name: fullName,
+            student_code: rowRecord.student_code || null,
+            roll_no: rowRecord.roll_no || null,
+            grade: selectedClass.grade,
+            section: selectedClass.section,
+            dob: rowRecord.dob || null,
+            gender: rowRecord.gender || null,
+            email: rowRecord.email || null,
+            phone: rowRecord.phone || null,
+            address: rowRecord.address || null,
+            blood_group: rowRecord.blood_group || null,
+            parent_id: rowRecord.parent_id || null,
+            admission_date: rowRecord.admission_date || null,
+            medical_notes: rowRecord.medical_notes || null,
+            transport_route: rowRecord.transport_route || null,
+            emergency_contact_name: rowRecord.emergency_contact_name || null,
+            emergency_contact_phone: rowRecord.emergency_contact_phone || null,
+            notes: rowRecord.notes || null,
+            is_active: rowRecord.is_active ? rowRecord.is_active.toLowerCase() !== 'false' : true
+          } satisfies StudentInsert);
+
+          return acc;
+        }, []);
+
+      if (!records.length) {
+        toast.error('No valid student records found. Ensure each row maps to an existing class_id or grade+section+academic_year.');
+        setIsImporting(false);
+        return;
+      }
+
+      const { data: sessionData } = await supabase.auth.getSession();
+      const accessToken = sessionData.session?.access_token ?? '';
+      const response = await fetch('/api/school/mutations', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {})
+        },
+        body: JSON.stringify({
+          table: 'students',
+          operation: 'bulk-insert',
+          records
+        })
+      });
+
+      const result = (await response.json()) as { error?: string; inserted?: number };
+
+      if (!response.ok) {
+        toast.error(result.error ?? 'Unable to import students.');
+        setIsImporting(false);
+        return;
+      }
+
+      toast.success(`${result.inserted ?? records.length} students imported successfully.`);
+      void fetchStudents();
+    } catch {
+      toast.error('Failed to parse CSV file.');
+    }
+
+    event.target.value = '';
+    setIsImporting(false);
+  };
+
+  return (
+    <div className="space-y-6">
+      <section className="rounded-[2rem] border border-slate-200 bg-white p-6 shadow-soft lg:p-8">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <div className="inline-flex items-center gap-2 rounded-full bg-brand-50 px-4 py-2 text-sm font-semibold text-brand-700">
+              <Users className="h-4 w-4" />
+              Student Management
+            </div>
+            <h1 className="mt-4 font-heading text-4xl font-semibold tracking-tight text-slate-950">Students</h1>
+            <p className="mt-3 max-w-3xl text-slate-600">
+              Advanced student profiles with attendance, performance, fees, parent linkage, and intervention signals.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3">
+            <label className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 shadow-sm transition hover:border-brand-200 hover:text-brand-700">
+              {isImporting ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileUp className="h-4 w-4" />}
+              Import CSV
+              <input type="file" accept=".csv" className="hidden" onChange={importCsv} disabled={isImporting} />
+            </label>
+            <Link
+              href="/parents"
+              className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 shadow-sm transition hover:border-brand-200 hover:text-brand-700"
+            >
+              <UserPlus className="h-4 w-4" />
+              Manage Parents
+            </Link>
+            <button
+              type="button"
+              onClick={openCreateForm}
+              disabled={classOptions.length === 0}
+              className="inline-flex items-center gap-2 rounded-full bg-brand-600 px-5 py-2.5 text-sm font-semibold text-white shadow-soft transition hover:bg-brand-700"
+            >
+              <Plus className="h-4 w-4" />
+              Add Student
+            </button>
+          </div>
+        </div>
+
+        <div className="mt-6 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+          <SummaryCard title="Total Students" value={summary?.totalStudents.toString() ?? '0'} note={`${summary?.activeStudents ?? 0} active`} />
+          <SummaryCard title="Average Attendance" value={`${summary?.averageAttendance ?? 0}%`} note={`${summary?.highRiskStudents ?? 0} high risk`} />
+          <SummaryCard
+            title="Average Score"
+            value={summary?.averageScore !== null && summary?.averageScore !== undefined ? `${summary.averageScore}%` : 'N/A'}
+            note={`${summary?.mediumRiskStudents ?? 0} medium risk`}
+          />
+          <SummaryCard title="Outstanding Balance" value={`NPR ${summary?.outstandingBalance.toFixed(0) ?? '0'}`} note={`${summary?.linkedParents ?? 0} linked parents`} />
+        </div>
+        {classOptions.length === 0 ? (
+          <p className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+            Create at least one class before adding students. Enrollment is class-scoped for academic-year accuracy.
+          </p>
+        ) : null}
+      </section>
+
+      <section className="rounded-[2rem] border border-slate-200 bg-white p-6 shadow-soft">
+        <div className="flex items-center gap-2 text-sm font-semibold uppercase tracking-[0.2em] text-slate-500">
+          <Filter className="h-4 w-4" />
+          Advanced filters
+        </div>
+
+        <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+          <div className="relative xl:col-span-2">
+            <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <input
+              value={searchQuery}
+              onChange={(event) => setSearchQuery(event.target.value)}
+              placeholder="Search by name, code, roll, parent, phone, or email"
+              className="w-full rounded-2xl border border-slate-200 bg-slate-50 py-3 pl-11 pr-4 text-sm text-slate-900 outline-none transition focus:border-brand-300"
+            />
+          </div>
+
+          <select value={sortBy} onChange={(event) => setSortBy(event.target.value as typeof sortBy)} className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-900 outline-none">
+            <option value="risk">Sort by risk</option>
+            <option value="name">Sort by name</option>
+            <option value="attendance">Sort by attendance</option>
+            <option value="score">Sort by score</option>
+            <option value="fees">Sort by fees</option>
+          </select>
+
+          <div className="flex items-center gap-2 rounded-2xl border border-slate-200 bg-slate-50 p-1 text-sm font-semibold text-slate-700">
+            <button
+              type="button"
+              onClick={() => setViewMode('list')}
+              className={`flex-1 rounded-xl px-3 py-2 transition ${viewMode === 'list' ? 'bg-white text-brand-700 shadow-sm' : 'text-slate-500'}`}
+            >
+              Student list
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('classwise')}
+              className={`flex-1 rounded-xl px-3 py-2 transition ${viewMode === 'classwise' ? 'bg-white text-brand-700 shadow-sm' : 'text-slate-500'}`}
+            >
+              Class view
+            </button>
+          </div>
+
+          <select value={gradeFilter} onChange={(event) => setGradeFilter(event.target.value)} className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-900 outline-none">
+            <option value="all">All grades</option>
+            {gradeOptions.map((grade) => (
+              <option key={grade} value={grade}>
+                {grade}
+              </option>
+            ))}
+          </select>
+
+          <select value={academicYearFilter} onChange={(event) => setAcademicYearFilter(event.target.value)} className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-900 outline-none">
+            <option value="all">All academic years</option>
+            {academicYearOptions.map((academicYear) => (
+              <option key={academicYear} value={academicYear}>
+                {academicYear}
+              </option>
+            ))}
+          </select>
+
+          <select value={classFilter} onChange={(event) => setClassFilter(event.target.value)} className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-900 outline-none">
+            <option value="all">All classes</option>
+            {classOptions.map((classRow) => (
+              <option key={classRow.id} value={classRow.id}>
+                {classRow.label}
+              </option>
+            ))}
+          </select>
+
+          <select value={sectionFilter} onChange={(event) => setSectionFilter(event.target.value)} className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-900 outline-none">
+            <option value="all">All sections</option>
+            {sectionOptions.map((section) => (
+              <option key={section} value={section}>
+                {section}
+              </option>
+            ))}
+          </select>
+
+          <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value as typeof statusFilter)} className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-900 outline-none">
+            <option value="all">All statuses</option>
+            <option value="active">Active</option>
+            <option value="inactive">Inactive</option>
+          </select>
+
+          <select value={genderFilter} onChange={(event) => setGenderFilter(event.target.value)} className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-900 outline-none">
+            <option value="all">All genders</option>
+            {genderOptions.map((gender) => (
+              <option key={gender} value={gender}>
+                {gender}
+              </option>
+            ))}
+          </select>
+
+          <select value={riskFilter} onChange={(event) => setRiskFilter(event.target.value as typeof riskFilter)} className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-900 outline-none">
+            <option value="all">All risk levels</option>
+            <option value="high">High risk</option>
+            <option value="medium">Medium risk</option>
+            <option value="low">Low risk</option>
+          </select>
+
+          <select value={feeFilter} onChange={(event) => setFeeFilter(event.target.value as typeof feeFilter)} className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-900 outline-none">
+            <option value="all">All fee standing</option>
+            <option value="critical">Critical balance</option>
+            <option value="attention">Needs attention</option>
+            <option value="clear">Clear</option>
+          </select>
+
+          <select value={parentFilter} onChange={(event) => setParentFilter(event.target.value as typeof parentFilter)} className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-900 outline-none">
+            <option value="all">All parent linkage</option>
+            <option value="linked">Parent linked</option>
+            <option value="unlinked">No parent linked</option>
+          </select>
+        </div>
+      </section>
+
+      {viewMode === 'classwise' ? (
+        <section className="rounded-[2rem] border border-slate-200 bg-white p-6 shadow-soft">
+          <div className="flex items-center justify-between gap-4">
+            <div>
+              <p className="text-sm font-semibold uppercase tracking-[0.2em] text-slate-500">Class-wise view</p>
+              <h2 className="mt-2 font-heading text-2xl font-semibold text-slate-950">Grouped student management</h2>
+            </div>
+            <div className="rounded-full bg-brand-50 px-4 py-2 text-sm font-semibold text-brand-700">{classGroups.length} classes</div>
+          </div>
+
+          <div className="mt-6 grid gap-4 xl:grid-cols-2">
+            {classGroups.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50 px-6 py-12 text-center text-sm text-slate-500 xl:col-span-2">
+                No students match the selected filters.
+              </div>
+            ) : (
+              classGroups.map((group) => (
+                <div key={group.classLabel} className="rounded-[1.75rem] border border-slate-200 bg-slate-50 p-5">
+                  <div className="flex items-start justify-between gap-4">
+                    <div>
+                      <h3 className="font-heading text-xl font-semibold text-slate-950">{group.classLabel}</h3>
+                      <p className="text-sm text-slate-500">
+                        {group.students.length} students · {group.attendanceRate}% attendance ·{' '}
+                        {group.averageScore !== null ? `${group.averageScore}% score` : 'No score data'}
+                      </p>
+                    </div>
+                    <span className="rounded-full bg-white px-3 py-1 text-xs font-semibold text-slate-700">
+                      {group.highRiskCount} high risk
+                    </span>
+                  </div>
+
+                  <div className="mt-4 space-y-3">
+                    {group.students.slice(0, 5).map((student) => (
+                      <div key={student.id} className="flex items-center justify-between rounded-2xl border border-white bg-white px-4 py-3 shadow-sm">
+                        <div>
+                          <Link href={`/students/${student.id}`} className="font-semibold text-slate-900 transition hover:text-brand-700">
+                            {student.full_name}
+                          </Link>
+                          <p className="text-xs text-slate-500">
+                            {student.student_code ?? student.roll_no ?? 'No code'} · {student.parentName ?? 'No parent linked'}
+                          </p>
+                        </div>
+                        <span
+                          className={`rounded-full px-3 py-1 text-xs font-semibold ${
+                            student.riskLevel === 'high'
+                              ? 'bg-rose-50 text-rose-700'
+                              : student.riskLevel === 'medium'
+                                ? 'bg-amber-50 text-amber-700'
+                                : 'bg-emerald-50 text-emerald-700'
+                          }`}
+                        >
+                          {student.riskLevel}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        </section>
+      ) : null}
+
+      <section className="overflow-hidden rounded-[2rem] border border-slate-200 bg-white shadow-soft">
+        <div className="overflow-x-auto">
+          <table className="min-w-full divide-y divide-slate-200">
+            <thead className="bg-slate-50">
+              <tr>
+                <th className="px-5 py-4 text-left text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">Student</th>
+                <th className="px-5 py-4 text-left text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">Class</th>
+                <th className="px-5 py-4 text-left text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">Attendance</th>
+                <th className="px-5 py-4 text-left text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">Average Score</th>
+                <th className="px-5 py-4 text-left text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">Fees</th>
+                <th className="px-5 py-4 text-left text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">Parent</th>
+                <th className="px-5 py-4 text-left text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">Risk</th>
+                <th className="px-5 py-4 text-right text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">Actions</th>
+              </tr>
+            </thead>
+
+            <tbody className="divide-y divide-slate-200">
+              {isFetching ? (
+                <tr>
+                  <td className="px-5 py-10 text-center text-sm text-slate-500" colSpan={8}>
+                    <span className="inline-flex items-center gap-2">
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      Loading student management data...
+                    </span>
+                  </td>
+                </tr>
+              ) : pagedStudents.length === 0 ? (
+                <tr>
+                  <td className="px-5 py-10 text-center text-sm text-slate-500" colSpan={8}>
+                    No students match the selected filters.
+                  </td>
+                </tr>
+              ) : (
+                pagedStudents.map((student) => (
+                  <tr key={student.id} className="bg-white">
+                    <td className="px-5 py-4">
+                      <Link href={`/students/${student.id}`} className="font-semibold text-slate-900 transition hover:text-brand-700">
+                        {student.full_name}
+                      </Link>
+                      <p className="mt-1 text-xs text-slate-500">
+                        {student.student_code ?? 'No code'} · {student.roll_no ?? 'No roll'} ·{' '}
+                        {student.is_active ? 'Active' : 'Inactive'}
+                      </p>
+                    </td>
+                    <td className="px-5 py-4 text-sm text-slate-600">{student.classLabel}</td>
+                    <td className="px-5 py-4 text-sm text-slate-600">
+                      {student.attendanceTotal > 0 ? `${student.attendanceRate}%` : 'No records'}
+                    </td>
+                    <td className="px-5 py-4 text-sm text-slate-600">
+                      {student.averageScore !== null ? `${student.averageScore}%` : 'No records'}
+                    </td>
+                    <td className="px-5 py-4 text-sm text-slate-600">
+                      {student.outstandingBalance > 0 ? `NPR ${student.outstandingBalance.toFixed(0)}` : 'Clear'}
+                    </td>
+                    <td className="px-5 py-4 text-sm text-slate-600">{student.parentName ?? 'Unlinked'}</td>
+                    <td className="px-5 py-4 text-sm">
+                      <span
+                        className={`rounded-full px-3 py-1 text-xs font-semibold ${
+                          student.riskLevel === 'high'
+                            ? 'bg-rose-50 text-rose-700'
+                            : student.riskLevel === 'medium'
+                              ? 'bg-amber-50 text-amber-700'
+                              : 'bg-emerald-50 text-emerald-700'
+                        }`}
+                      >
+                        {student.riskLevel}
+                      </span>
+                    </td>
+                    <td className="px-5 py-4">
+                      <div className="flex items-center justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => openEditForm(student)}
+                          className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:border-brand-200 hover:text-brand-700"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void deleteStudent(student)}
+                          className="inline-flex items-center gap-1 rounded-full border border-rose-200 bg-white px-3 py-1.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-50"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          Delete
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        <div className="flex items-center justify-between border-t border-slate-200 px-5 py-4 text-sm text-slate-600">
+          <p>
+            Showing {pagedStudents.length} of {filteredStudents.length} students
+          </p>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setPage((current) => Math.max(1, current - 1))}
+              disabled={page === 1}
+              className="rounded-full border border-slate-200 px-4 py-2 font-semibold text-slate-700 transition disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              Previous
+            </button>
+            <span>
+              Page {page} of {totalPages}
+            </span>
+            <button
+              type="button"
+              onClick={() => setPage((current) => Math.min(totalPages, current + 1))}
+              disabled={page === totalPages}
+              className="rounded-full border border-slate-200 px-4 py-2 font-semibold text-slate-700 transition disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              Next
+            </button>
+          </div>
+        </div>
+      </section>
+
+      {formOpen ? (
+        <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-950/50 p-4">
+          <div className="mx-auto w-full max-w-5xl rounded-[2rem] border border-slate-200 bg-white p-6 shadow-soft lg:p-8">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <h2 className="font-heading text-3xl font-semibold text-slate-950">
+                  {editingStudent ? 'Edit Student' : 'Add Student'}
+                </h2>
+                <p className="mt-2 text-sm text-slate-500">Capture academic, contact, health, transport, and guardian information in one place.</p>
+              </div>
+              <button type="button" onClick={closeForm} className="rounded-full border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700">
+                Close
+              </button>
+            </div>
+
+            <form onSubmit={onSubmit} className="mt-6 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+              <Field label="Full Name" error={errors.fullName?.message}>
+                <input className="input-base" {...register('fullName')} />
+              </Field>
+              <Field label="Student Code" error={errors.studentCode?.message}>
+                <input className="input-base" placeholder="STU-2026-001" {...register('studentCode')} />
+              </Field>
+              <Field label="Roll No" error={errors.rollNo?.message}>
+                <input className="input-base" {...register('rollNo')} />
+              </Field>
+              <Field label="Class" error={errors.classId?.message}>
+                <select className="input-base" {...register('classId')}>
+                  <option value="">Select class</option>
+                  {classOptions.map((classRow) => (
+                    <option key={classRow.id} value={classRow.id}>
+                      {classRow.label}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <Field label="Academic Year">
+                <select className="input-base" disabled value={classOptions.find((classRow) => classRow.id === watchClassId)?.academicYear ?? ''}>
+                  <option value="">Automatically selected from class</option>
+                  {academicYearOptions.map((academicYear) => (
+                    <option key={academicYear} value={academicYear}>
+                      {academicYear}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <Field label="Gender" error={errors.gender?.message}>
+                <input className="input-base" {...register('gender')} />
+              </Field>
+              <Field label="Date of Birth" error={errors.dob?.message}>
+                <input type="date" className="input-base" {...register('dob')} />
+              </Field>
+              <Field label="Admission Date" error={errors.admissionDate?.message}>
+                <input type="date" className="input-base" {...register('admissionDate')} />
+              </Field>
+              <Field label="Blood Group" error={errors.bloodGroup?.message}>
+                <input className="input-base" placeholder="O+" {...register('bloodGroup')} />
+              </Field>
+              <Field label="Email" error={errors.email?.message}>
+                <input type="email" className="input-base" {...register('email')} />
+              </Field>
+              <Field label="Phone" error={errors.phone?.message}>
+                <input className="input-base" {...register('phone')} />
+              </Field>
+              <Field label="Transport Route" error={errors.transportRoute?.message}>
+                <input className="input-base" placeholder="Route A" {...register('transportRoute')} />
+              </Field>
+              <Field label="Parent / Guardian" error={errors.parentId?.message}>
+                <select className="input-base" {...register('parentId')}>
+                  <option value="">No linked parent</option>
+                  {parents.map((parent) => (
+                    <option key={parent.id} value={parent.id}>
+                      {parent.full_name ?? 'Unnamed parent'} {parent.phone ? `(${parent.phone})` : ''}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <Field label="Emergency Contact Name" error={errors.emergencyContactName?.message}>
+                <input className="input-base" {...register('emergencyContactName')} />
+              </Field>
+              <Field label="Emergency Contact Phone" error={errors.emergencyContactPhone?.message}>
+                <input className="input-base" {...register('emergencyContactPhone')} />
+              </Field>
+              <Field label="Address" error={errors.address?.message} className="md:col-span-2 xl:col-span-3">
+                <textarea className="input-base min-h-24" {...register('address')} />
+              </Field>
+              <Field label="Medical Notes" error={errors.medicalNotes?.message} className="md:col-span-2 xl:col-span-3">
+                <textarea className="input-base min-h-24" {...register('medicalNotes')} />
+              </Field>
+              <Field label="Internal Notes" error={errors.notes?.message} className="md:col-span-2 xl:col-span-3">
+                <textarea className="input-base min-h-24" {...register('notes')} />
+              </Field>
+              <label className="inline-flex items-center gap-3 text-sm font-semibold text-slate-700 md:col-span-2 xl:col-span-3">
+                <input type="checkbox" className="h-4 w-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500" {...register('isActive')} />
+                Student is active
+              </label>
+
+              <div className="flex items-center justify-end gap-3 md:col-span-2 xl:col-span-3">
+                <button type="button" onClick={closeForm} className="rounded-full border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700">
+                  Cancel
+                </button>
+                <button type="submit" disabled={isSaving} className="inline-flex items-center gap-2 rounded-full bg-brand-600 px-5 py-2.5 text-sm font-semibold text-white">
+                  {isSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
+                  {editingStudent ? 'Save Student' : 'Create Student'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function SummaryCard({ title, value, note }: { title: string; value: string; note: string }) {
+  return (
+    <div className="rounded-[1.5rem] border border-slate-200 bg-slate-50 p-5">
+      <p className="text-sm font-semibold uppercase tracking-[0.2em] text-slate-500">{title}</p>
+      <p className="mt-3 font-heading text-3xl font-semibold text-slate-950">{value}</p>
+      <p className="mt-2 text-sm text-slate-600">{note}</p>
+    </div>
+  );
+}
+
+function Field({
+  label,
+  error,
+  className,
+  children
+}: {
+  label: string;
+  error?: string;
+  className?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <label className={className}>
+      <span className="mb-2 block text-sm font-semibold text-slate-700">{label}</span>
+      <div className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 focus-within:border-brand-300">{children}</div>
+      {error ? <p className="mt-2 text-sm text-red-600">{error}</p> : null}
+    </label>
+  );
+}
