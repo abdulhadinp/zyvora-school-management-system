@@ -20,6 +20,7 @@ import {
   Users
 } from 'lucide-react';
 import { toast } from 'sonner';
+import * as XLSX from 'xlsx';
 import { useAuth } from '@/hooks/useAuth';
 import { fetchJsonWithCache } from '@/lib/school/client-cache';
 import { createClient } from '@/lib/supabase/client';
@@ -60,7 +61,7 @@ const defaultValues: StudentFormValues = {
 };
 
 function sanitizeCsvHeader(header: string) {
-  return header.trim().toLowerCase().replace(/\s+/g, '_');
+  return header.trim().toLowerCase().replace(/[^a-z0-9]/g, '_');
 }
 
 function parseCsvLine(line: string) {
@@ -87,6 +88,82 @@ function parseCsvLine(line: string) {
 
   values.push(current.trim());
   return values;
+}
+
+/**
+ * Fuzzy column mapper — tries to resolve an Excel/CSV column name to a known
+ * student field key by checking common aliases and partial matches.
+ */
+function resolveColumnAlias(raw: string): string {
+  const col = raw.trim().toLowerCase().replace(/[^a-z0-9]/g, '_');
+  const aliases: Record<string, string> = {
+    name: 'full_name', student_name: 'full_name', 'full_name': 'full_name',
+    code: 'student_code', student_code: 'student_code', 'id': 'student_code',
+    roll: 'roll_no', roll_no: 'roll_no', roll_number: 'roll_no',
+    dob: 'dob', date_of_birth: 'dob', birthday: 'dob',
+    sex: 'gender', gender: 'gender',
+    email: 'email', mail: 'email',
+    phone: 'phone', mobile: 'phone', contact: 'phone',
+    address: 'address', location: 'address',
+    blood: 'blood_group', blood_group: 'blood_group', blood_type: 'blood_group',
+    parent: 'parent_id', parent_id: 'parent_id', guardian: 'parent_id',
+    admission: 'admission_date', admission_date: 'admission_date', joining: 'admission_date',
+    medical: 'medical_notes', medical_notes: 'medical_notes', health: 'medical_notes',
+    transport: 'transport_route', transport_route: 'transport_route', bus: 'transport_route',
+    emergency_contact: 'emergency_contact_name', emergency_name: 'emergency_contact_name',
+    emergency_phone: 'emergency_contact_phone', emergency_contact_phone: 'emergency_contact_phone',
+    notes: 'notes', remarks: 'notes', comment: 'notes',
+    active: 'is_active', is_active: 'is_active', status: 'is_active',
+    class: 'class_id', class_id: 'class_id', section: 'section',
+    grade: 'grade', year: 'academic_year', academic_year: 'academic_year'
+  };
+  return aliases[col] ?? col;
+}
+
+/**
+ * Parses an Excel file (XLSX/XLS) or CSV and returns rows as Record<string,string>[].
+ * Column headers are fuzzy-mapped to student field names.
+ */
+async function parseStudentFile(file: File): Promise<Record<string, string>[]> {
+  const buffer = await file.arrayBuffer();
+  const isCsv = file.name.toLowerCase().endsWith('.csv');
+
+  let rawRows: Record<string, string>[];
+
+  if (isCsv) {
+    const text = new TextDecoder().decode(buffer);
+    const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    if (lines.length < 2) return [];
+    const headers = parseCsvLine(lines[0]).map(sanitizeCsvHeader);
+    rawRows = lines.slice(1).map((line) => {
+      const values = parseCsvLine(line);
+      const row: Record<string, string> = {};
+      headers.forEach((h, i) => { row[h] = values[i] ?? ''; });
+      return row;
+    });
+  } else {
+    const workbook = XLSX.read(buffer, { type: 'array' });
+    const sheetName = workbook.SheetNames[0];
+    if (!sheetName) return [];
+    const sheet = workbook.Sheets[sheetName];
+    const jsonRows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, { defval: '' });
+    rawRows = jsonRows.map((row) => {
+      const normalized: Record<string, string> = {};
+      for (const [k, v] of Object.entries(row)) {
+        normalized[sanitizeCsvHeader(k)] = String(v ?? '');
+      }
+      return normalized;
+    });
+  }
+
+  // Re-map column keys through the alias resolver
+  return rawRows.map((row) => {
+    const mapped: Record<string, string> = {};
+    for (const [k, v] of Object.entries(row)) {
+      mapped[resolveColumnAlias(k)] = v;
+    }
+    return mapped;
+  });
 }
 
 export default function StudentsPage() {
@@ -682,144 +759,160 @@ function StudentsPageContent() {
     setParentFilter('all');
   };
 
-  const exportFilteredCsv = () => {
+  const exportFilteredExcel = () => {
     if (!filteredStudents.length) {
       toast.error('No students to export for current filters.');
       return;
     }
 
-    const headers = [
-      'full_name',
-      'student_code',
-      'roll_no',
-      'class_label',
-      'attendance_rate',
-      'average_score',
-      'outstanding_balance',
-      'parent_name',
-      'risk_level',
-      'fee_standing',
-      'gender',
-      'phone',
-      'email'
-    ];
+    const data = filteredStudents.map((student) => ({
+      'Full Name': student.full_name,
+      'Student Code': student.student_code ?? '',
+      'Roll No': student.roll_no ?? '',
+      'Class': student.classLabel,
+      'Grade': student.grade,
+      'Section': student.section ?? '',
+      'Academic Year': student.classAcademicYear ?? '',
+      'Gender': student.gender ?? '',
+      'DOB': student.dob ?? '',
+      'Email': student.email ?? '',
+      'Phone': student.phone ?? '',
+      'Address': student.address ?? '',
+      'Blood Group': student.blood_group ?? '',
+      'Admission Date': student.admission_date ?? '',
+      'Parent Name': student.parentName ?? '',
+      'Parent Phone': student.parentPhone ?? '',
+      'Attendance Rate (%)': student.attendanceRate,
+      'Average Score (%)': student.averageScore ?? '',
+      'Outstanding Balance': student.outstandingBalance,
+      'Fee Standing': student.feeStanding,
+      'Risk Level': student.riskLevel,
+      'Status': student.is_active ? 'Active' : 'Inactive',
+      'Transport Route': student.transport_route ?? '',
+      'Medical Notes': student.medical_notes ?? '',
+      'Emergency Contact': student.emergency_contact_name ?? '',
+      'Emergency Phone': student.emergency_contact_phone ?? ''
+    }));
 
-    const toCsvCell = (value: string | number | null | undefined) => `"${String(value ?? '').replaceAll('"', '""')}"`;
-
-    const rows = filteredStudents.map((student) => [
-      student.full_name,
-      student.student_code,
-      student.roll_no,
-      student.classLabel,
-      student.attendanceRate,
-      student.averageScore,
-      student.outstandingBalance,
-      student.parentName,
-      student.riskLevel,
-      student.feeStanding,
-      student.gender,
-      student.phone,
-      student.email
-    ]);
-
-    const csv = [headers.join(','), ...rows.map((row) => row.map((value) => toCsvCell(value)).join(','))].join('\n');
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.setAttribute('download', `students-${new Date().toISOString().slice(0, 10)}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    URL.revokeObjectURL(url);
-    toast.success('Student report exported.');
+    const ws = XLSX.utils.json_to_sheet(data);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Students');
+    XLSX.writeFile(wb, `students-${new Date().toISOString().slice(0, 10)}.xlsx`);
+    toast.success(`Exported ${filteredStudents.length} students to Excel.`);
   };
 
-  const importCsv = async (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
+  const downloadImportTemplate = () => {
+    const templateData = [{
+      'full_name': 'John Doe',
+      'student_code': 'STD-2026-01-0001',
+      'roll_no': '01',
+      'grade': '1',
+      'section': 'A',
+      'academic_year': new Date().getFullYear().toString(),
+      'gender': 'male',
+      'dob': '2010-01-15',
+      'email': 'student@example.com',
+      'phone': '9800000000',
+      'address': 'Kathmandu',
+      'blood_group': 'O+',
+      'admission_date': new Date().toISOString().slice(0, 10),
+      'transport_route': '',
+      'medical_notes': '',
+      'emergency_contact_name': '',
+      'emergency_contact_phone': '',
+      'notes': '',
+      'is_active': 'true'
+    }];
+    const ws = XLSX.utils.json_to_sheet(templateData);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Template');
+    XLSX.writeFile(wb, 'student-import-template.xlsx');
+    toast.success('Template downloaded.');
+  };
 
-    if (!file || !school?.id) {
+  const importStudentFile = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file || !school?.id) return;
+
+    const ext = file.name.split('.').pop()?.toLowerCase() ?? '';
+    if (!['csv', 'xlsx', 'xls'].includes(ext)) {
+      toast.error('Only .csv, .xlsx, or .xls files are supported.');
+      event.target.value = '';
       return;
     }
 
     setIsImporting(true);
 
     try {
-      const text = await file.text();
-      const lines = text
-        .split(/\r?\n/)
-        .map((line) => line.trim())
-        .filter(Boolean);
+      const parsedRows = await parseStudentFile(file);
 
-      if (lines.length < 2) {
-        toast.error('CSV must include a header row and at least one student.');
+      if (parsedRows.length === 0) {
+        toast.error('File must include a header row and at least one student record.');
         setIsImporting(false);
+        event.target.value = '';
         return;
       }
 
-      const headers = parseCsvLine(lines[0]).map(sanitizeCsvHeader);
-      const rows = lines.slice(1);
-      const classById = new Map(classOptions.map((classRow) => [classRow.id, classRow]));
+      const classById = new Map(classOptions.map((c) => [c.id, c]));
       const classByComposite = new Map(
-        classOptions.map((classRow) => [
-          `${classRow.grade.toLowerCase()}::${(classRow.section ?? '').toLowerCase()}::${classRow.academicYear.toLowerCase()}`,
-          classRow
+        classOptions.map((c) => [
+          `${c.grade.toLowerCase()}::${(c.section ?? '').toLowerCase()}::${c.academicYear.toLowerCase()}`,
+          c
         ])
       );
-      const records = rows.reduce<StudentInsert[]>((acc, line) => {
-          const values = parseCsvLine(line);
-          const rowRecord: Record<string, string> = {};
 
-          headers.forEach((header, index) => {
-            rowRecord[header] = values[index] ?? '';
-          });
+      const records: StudentInsert[] = [];
+      const skipped: number[] = [];
 
-          const fullName = rowRecord.full_name || rowRecord.name || rowRecord.student_name;
-          const classIdFromCsv = rowRecord.class_id;
-          const classFromId = classIdFromCsv ? classById.get(classIdFromCsv) : null;
-          const classFromComposite =
-            rowRecord.grade && rowRecord.academic_year
-              ? classByComposite.get(
-                  `${rowRecord.grade.toLowerCase()}::${(rowRecord.section ?? '').toLowerCase()}::${rowRecord.academic_year.toLowerCase()}`
-                )
-              : null;
-          const selectedClass = classFromId ?? classFromComposite ?? null;
+      parsedRows.forEach((rowRecord, idx) => {
+        const fullName = rowRecord.full_name || rowRecord.name || rowRecord.student_name;
+        const classFromId = rowRecord.class_id ? classById.get(rowRecord.class_id) : undefined;
+        const classFromComposite =
+          rowRecord.grade && rowRecord.academic_year
+            ? classByComposite.get(
+                `${rowRecord.grade.toLowerCase()}::${(rowRecord.section ?? '').toLowerCase()}::${rowRecord.academic_year.toLowerCase()}`
+              )
+            : undefined;
+        const selectedClass = classFromId ?? classFromComposite ?? null;
 
-          if (!fullName || !selectedClass) {
-            return acc;
-          }
+        if (!fullName || !selectedClass) {
+          skipped.push(idx + 2); // +2 for 1-index + header row
+          return;
+        }
 
-          acc.push({
-            school_id: school.id,
-            class_id: selectedClass.id,
-            academic_year: selectedClass.academicYear,
-            full_name: fullName,
-            student_code: rowRecord.student_code || null,
-            roll_no: rowRecord.roll_no || null,
-            grade: selectedClass.grade,
-            section: selectedClass.section,
-            dob: rowRecord.dob || null,
-            gender: rowRecord.gender || null,
-            email: rowRecord.email || null,
-            phone: rowRecord.phone || null,
-            address: rowRecord.address || null,
-            blood_group: rowRecord.blood_group || null,
-            parent_id: rowRecord.parent_id || null,
-            admission_date: rowRecord.admission_date || null,
-            medical_notes: rowRecord.medical_notes || null,
-            transport_route: rowRecord.transport_route || null,
-            emergency_contact_name: rowRecord.emergency_contact_name || null,
-            emergency_contact_phone: rowRecord.emergency_contact_phone || null,
-            notes: rowRecord.notes || null,
-            is_active: rowRecord.is_active ? rowRecord.is_active.toLowerCase() !== 'false' : true
-          } satisfies StudentInsert);
+        records.push({
+          school_id: school.id,
+          class_id: selectedClass.id,
+          academic_year: selectedClass.academicYear,
+          full_name: fullName,
+          student_code: rowRecord.student_code || null,
+          roll_no: rowRecord.roll_no || null,
+          grade: selectedClass.grade,
+          section: selectedClass.section,
+          dob: rowRecord.dob || null,
+          gender: rowRecord.gender || null,
+          email: rowRecord.email || null,
+          phone: rowRecord.phone || null,
+          address: rowRecord.address || null,
+          blood_group: rowRecord.blood_group || null,
+          parent_id: rowRecord.parent_id || null,
+          admission_date: rowRecord.admission_date || null,
+          medical_notes: rowRecord.medical_notes || null,
+          transport_route: rowRecord.transport_route || null,
+          emergency_contact_name: rowRecord.emergency_contact_name || null,
+          emergency_contact_phone: rowRecord.emergency_contact_phone || null,
+          notes: rowRecord.notes || null,
+          is_active: rowRecord.is_active ? rowRecord.is_active.toLowerCase() !== 'false' : true
+        } satisfies StudentInsert);
+      });
 
-          return acc;
-        }, []);
-
-      if (!records.length) {
-        toast.error('No valid student records found. Ensure each row maps to an existing class_id or grade+section+academic_year.');
+      if (records.length === 0) {
+        toast.error(
+          `No valid student records found. ${skipped.length} rows skipped (missing name or unresolved class). ` +
+          `Required columns: full_name, and either class_id OR (grade + academic_year).`
+        );
         setIsImporting(false);
+        event.target.value = '';
         return;
       }
 
@@ -831,11 +924,7 @@ function StudentsPageContent() {
           'Content-Type': 'application/json',
           ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {})
         },
-        body: JSON.stringify({
-          table: 'students',
-          operation: 'bulk-insert',
-          records
-        })
+        body: JSON.stringify({ table: 'students', operation: 'bulk-insert', records })
       });
 
       const result = (await response.json()) as { error?: string; inserted?: number };
@@ -843,13 +932,17 @@ function StudentsPageContent() {
       if (!response.ok) {
         toast.error(result.error ?? 'Unable to import students.');
         setIsImporting(false);
+        event.target.value = '';
         return;
       }
 
-      toast.success(`${result.inserted ?? records.length} students imported successfully.`);
+      const msg = skipped.length > 0
+        ? `${result.inserted ?? records.length} students imported. ${skipped.length} rows skipped (rows: ${skipped.slice(0, 5).join(', ')}${skipped.length > 5 ? '…' : ''}).`
+        : `${result.inserted ?? records.length} students imported successfully.`;
+      toast.success(msg);
       void fetchStudents();
-    } catch {
-      toast.error('Failed to parse CSV file.');
+    } catch (err) {
+      toast.error(`Failed to parse file: ${err instanceof Error ? err.message : 'Unknown error'}`);
     }
 
     event.target.value = '';
@@ -874,16 +967,24 @@ function StudentsPageContent() {
           <div className="flex flex-wrap items-center gap-3">
             <label className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 shadow-sm transition hover:border-brand-200 hover:text-brand-700">
               {isImporting ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileUp className="h-4 w-4" />}
-              Import CSV
-              <input type="file" accept=".csv" className="hidden" onChange={importCsv} disabled={isImporting} />
+              Import Excel/CSV
+              <input type="file" accept=".csv,.xlsx,.xls" className="hidden" onChange={importStudentFile} disabled={isImporting} />
             </label>
             <button
               type="button"
-              onClick={exportFilteredCsv}
+              onClick={downloadImportTemplate}
               className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 shadow-sm transition hover:border-brand-200 hover:text-brand-700"
             >
               <Download className="h-4 w-4" />
-              Export View
+              Template
+            </button>
+            <button
+              type="button"
+              onClick={exportFilteredExcel}
+              className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 shadow-sm transition hover:border-brand-200 hover:text-brand-700"
+            >
+              <Download className="h-4 w-4" />
+              Export Excel
             </button>
             <Link
               href="/parents"

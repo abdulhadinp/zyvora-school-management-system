@@ -1,9 +1,11 @@
 'use client';
 
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { ChangeEvent } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { BarChart3, ChevronDown, ChevronUp, Filter, Loader2, Save, Trash2 } from 'lucide-react';
+import { BarChart3, ChevronDown, ChevronUp, Download, FileUp, Filter, Loader2, Save, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
+import * as XLSX from 'xlsx';
 import { useAuth } from '@/hooks/useAuth';
 import { createClient } from '@/lib/supabase/client';
 import { isAcademicYearForFormat } from '@/lib/school/date';
@@ -380,17 +382,195 @@ function ResultsPageContent() {
     setSelectedSubjectId(subjects[0]?.id ?? '');
   };
 
+  // ── Marks Export ────────────────────────────────────────────────────────
+  const exportMarksExcel = () => {
+    if (!filteredStudents.length) {
+      toast.error('No students to export.');
+      return;
+    }
+    const data = filteredStudents.map((student) => {
+      const existing = existingResultByStudent.get(student.id);
+      const draft = draftRows[student.id];
+      const marks = draft?.marksObtained ?? (existing ? String(existing.marks_obtained) : '');
+      const full = draft?.fullMarks ?? (existing ? String(existing.full_marks) : '100');
+      const pct = full && Number(full) > 0 ? ((Number(marks) / Number(full)) * 100).toFixed(2) : '';
+      return {
+        'Full Name': student.full_name,
+        'Roll No': student.roll_no ?? '',
+        'Grade': student.grade,
+        'Section': student.section ?? '',
+        'Exam': selectedExam?.name ?? '',
+        'Subject': selectedSubject?.name ?? '',
+        'Marks Obtained': marks,
+        'Full Marks': full,
+        'Percentage': pct,
+        'Grade Label': draft?.grade ?? existing?.grade ?? '',
+        'Remarks': draft?.remarks ?? existing?.remarks ?? ''
+      };
+    });
+    const ws = XLSX.utils.json_to_sheet(data);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Marks');
+    XLSX.writeFile(wb, `marks-${selectedExam?.name ?? 'export'}-${new Date().toISOString().slice(0, 10)}.xlsx`);
+    toast.success('Marks exported to Excel.');
+  };
+
+  const downloadMarksTemplate = () => {
+    const data = filteredStudents.map((student) => ({
+      'full_name': student.full_name,
+      'roll_no': student.roll_no ?? '',
+      'student_id': student.id,
+      'marks_obtained': '',
+      'full_marks': '100',
+      'grade': '',
+      'remarks': ''
+    }));
+    if (!data.length) {
+      toast.error('Select a class first to generate the template.');
+      return;
+    }
+    const ws = XLSX.utils.json_to_sheet(data);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'MarksTemplate');
+    XLSX.writeFile(wb, 'marks-import-template.xlsx');
+    toast.success('Marks template downloaded.');
+  };
+
+  // ── Marks Import ────────────────────────────────────────────────────────
+  const [isImporting, setIsImporting] = useState(false);
+
+  const importMarksFile = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file || !school?.id) return;
+    if (!selectedExamId || !selectedSubjectId) {
+      toast.error('Select an exam and subject before importing marks.');
+      event.target.value = '';
+      return;
+    }
+    const ext = file.name.split('.').pop()?.toLowerCase() ?? '';
+    if (!['csv', 'xlsx', 'xls'].includes(ext)) {
+      toast.error('Only .csv, .xlsx, or .xls files are supported.');
+      event.target.value = '';
+      return;
+    }
+    setIsImporting(true);
+    try {
+      const buffer = await file.arrayBuffer();
+      let rawRows: Record<string, string>[] = [];
+
+      if (ext === 'csv') {
+        const text = new TextDecoder().decode(buffer);
+        const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+        if (lines.length < 2) { toast.error('CSV is empty.'); setIsImporting(false); event.target.value = ''; return; }
+        const headers = lines[0].split(',').map((h) => h.trim().toLowerCase().replace(/[^a-z0-9]/g, '_'));
+        rawRows = lines.slice(1).map((line) => {
+          const vals = line.split(',').map((v) => v.trim().replace(/^"|"$/g, ''));
+          const row: Record<string, string> = {};
+          headers.forEach((h, i) => { row[h] = vals[i] ?? ''; });
+          return row;
+        });
+      } else {
+        const wb = XLSX.read(buffer, { type: 'array' });
+        const ws = wb.Sheets[wb.SheetNames[0]];
+        const json = XLSX.utils.sheet_to_json<Record<string, unknown>>(ws, { defval: '' });
+        rawRows = json.map((row) => {
+          const r: Record<string, string> = {};
+          for (const [k, v] of Object.entries(row)) r[k.trim().toLowerCase().replace(/[^a-z0-9]/g, '_')] = String(v ?? '');
+          return r;
+        });
+      }
+
+      // Build name/roll lookup from current class students
+      const byId = new Map(filteredStudents.map((s) => [s.id, s]));
+      const byName = new Map(filteredStudents.map((s) => [s.full_name.trim().toLowerCase(), s]));
+      const byRoll = new Map(filteredStudents.filter((s) => s.roll_no).map((s) => [s.roll_no!.trim().toLowerCase(), s]));
+
+      const { data: sessionData } = await supabase.auth.getSession();
+      const accessToken = sessionData.session?.access_token ?? '';
+
+      let saved = 0;
+      let skipped = 0;
+
+      for (const row of rawRows) {
+        const marksObtained = Number(row.marks_obtained ?? row.marks ?? row.obtained ?? row.score ?? '');
+        const fullMarks = Number(row.full_marks ?? row.total ?? row.max ?? '100');
+        if (!Number.isFinite(marksObtained) || !Number.isFinite(fullMarks) || fullMarks <= 0 || marksObtained < 0) {
+          skipped++;
+          continue;
+        }
+        const student =
+          (row.student_id ? byId.get(row.student_id) : undefined) ??
+          (row.full_name ? byName.get(row.full_name.trim().toLowerCase()) : undefined) ??
+          (row.name ? byName.get(row.name.trim().toLowerCase()) : undefined) ??
+          (row.roll_no ? byRoll.get(row.roll_no.trim().toLowerCase()) : undefined) ??
+          (row.roll ? byRoll.get(row.roll.trim().toLowerCase()) : undefined);
+        if (!student) { skipped++; continue; }
+
+        const existing = existingResultByStudent.get(student.id);
+        const payload: ResultInsert = {
+          school_id: school.id,
+          student_id: student.id,
+          exam_id: selectedExamId,
+          subject_id: selectedSubjectId,
+          marks_obtained: marksObtained,
+          full_marks: fullMarks,
+          grade: (row.grade ?? '').trim() || null,
+          remarks: (row.remarks ?? '').trim() || null
+        };
+
+        const res = await fetch('/api/school/mutations', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}) },
+          body: JSON.stringify({ table: 'results', operation: existing ? 'update' : 'insert', recordId: existing?.id, record: payload })
+        });
+        if (res.ok) saved++; else skipped++;
+      }
+
+      toast.success(`${saved} marks saved. ${skipped > 0 ? `${skipped} rows skipped.` : ''}`);
+      void fetchData();
+    } catch (err) {
+      toast.error(`Import failed: ${err instanceof Error ? err.message : 'Unknown error'}`);
+    }
+    event.target.value = '';
+    setIsImporting(false);
+  };
+
   return (
     <div className="space-y-6">
       <section className="panel-surface bg-gradient-to-br from-white via-sky-50 to-emerald-50 p-6 lg:p-8">
         <div className="space-y-4">
-          <div>
-            <div className="inline-flex items-center gap-2 rounded-full bg-brand-50 px-4 py-2 text-sm font-semibold text-brand-700">
-              <BarChart3 className="h-4 w-4" />
-              Results
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div>
+              <div className="inline-flex items-center gap-2 rounded-full bg-brand-50 px-4 py-2 text-sm font-semibold text-brand-700">
+                <BarChart3 className="h-4 w-4" />
+                Results
+              </div>
+              <h1 className="mt-4 font-heading text-4xl font-semibold text-slate-950">Result Management</h1>
+              <p className="mt-3 text-slate-600">Select year and class, then update all student marks in spreadsheet view.</p>
             </div>
-            <h1 className="mt-4 font-heading text-4xl font-semibold text-slate-950">Result Management</h1>
-            <p className="mt-3 text-slate-600">Select year and class, then update all student marks in spreadsheet view.</p>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={downloadMarksTemplate}
+                className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 shadow-sm transition hover:border-brand-200 hover:text-brand-700"
+              >
+                <Download className="h-4 w-4" />
+                Template
+              </button>
+              <label className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 shadow-sm transition hover:border-brand-200 hover:text-brand-700">
+                {isImporting ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileUp className="h-4 w-4" />}
+                Import Marks
+                <input type="file" accept=".csv,.xlsx,.xls" className="hidden" onChange={importMarksFile} disabled={isImporting} />
+              </label>
+              <button
+                type="button"
+                onClick={exportMarksExcel}
+                className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 shadow-sm transition hover:border-brand-200 hover:text-brand-700"
+              >
+                <Download className="h-4 w-4" />
+                Export Excel
+              </button>
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white/80 p-3">

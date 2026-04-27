@@ -10,6 +10,7 @@ import {
   Check,
   ChevronDown,
   CircleDollarSign,
+  FileSpreadsheet,
   FileText,
   GraduationCap,
   LayoutDashboard,
@@ -72,7 +73,10 @@ const navSections: NavSection[] = [
   },
   {
     title: 'Insights',
-    items: [{ href: '/analytics', label: 'Reports', icon: LineChart }]
+    items: [
+      { href: '/analytics', label: 'Analytics', icon: LineChart },
+      { href: '/reports', label: 'Export Center', icon: FileSpreadsheet }
+    ]
   },
   {
     title: 'System',

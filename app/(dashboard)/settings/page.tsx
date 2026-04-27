@@ -1,14 +1,15 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Loader2, Save, Settings } from 'lucide-react';
+import { CheckSquare, Loader2, Save, Settings, Square } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '@/hooks/useAuth';
 import { createClient } from '@/lib/supabase/client';
-import { DEFAULT_GRADE_LEVELS, parseDelimitedValues } from '@/lib/grade-options';
+import { DEFAULT_GRADE_LEVELS } from '@/lib/grade-options';
 import { schoolProfileSchema, type SchoolProfileFormValues } from '@/lib/validations/schoolProfile';
+import { ImageUpload } from '@/app/components/ImageUpload';
 import type { Database } from '@/types/database.types';
 
 type SchoolRow = Database['public']['Tables']['schools']['Row'];
@@ -39,32 +40,27 @@ const defaultValues: SchoolProfileFormValues = {
   gradingSystem: 'percentage'
 };
 
-function splitGrades(input: string) {
-  return input
-    .split(',')
-    .map((grade) => grade.trim())
-    .filter(Boolean);
-}
+// Extended grade options including pre-school
+const ALL_GRADE_OPTIONS = ['ECD', 'KG', 'Nursery', ...DEFAULT_GRADE_LEVELS];
 
 export default function SettingsPage() {
-  const { refreshAuth } = useAuth();
+  const { refreshAuth, school } = useAuth();
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [logoUrl, setLogoUrl] = useState<string | null>(null);
+  // selectedGrades is the single source of truth — no sync from form watcher
   const [selectedGrades, setSelectedGrades] = useState<string[]>([]);
+
   const {
     register,
     handleSubmit,
     reset,
-    watch,
     setValue,
     formState: { errors }
   } = useForm<SchoolProfileFormValues>({
     resolver: zodResolver(schoolProfileSchema),
     defaultValues
   });
-
-  const gradesOfferedValue = watch('gradesOffered');
-  const gradePickerOptions = useMemo(() => DEFAULT_GRADE_LEVELS, []);
 
   const withAuthHeaders = useCallback(async (): Promise<Record<string, string> | undefined> => {
     const { data } = await supabase.auth.getSession();
@@ -90,6 +86,8 @@ export default function SettingsPage() {
       return;
     }
 
+    const grades = payload.school.grades_offered ?? [];
+    setLogoUrl(payload.school.logo_url ?? null);
     reset({
       schoolName: payload.school.name ?? '',
       address: payload.school.address ?? '',
@@ -97,7 +95,7 @@ export default function SettingsPage() {
       province: payload.school.province ?? '',
       schoolType: payload.school.type ?? 'private',
       dateFormat: payload.school.date_format ?? 'ad',
-      gradesOffered: payload.school.grades_offered.join(', '),
+      gradesOffered: grades.join(', '),
       principalName: payload.profile?.fullName ?? '',
       phone: payload.profile?.phone ?? '',
       academicYearStart: payload.school.academic_year_start ?? 4,
@@ -105,21 +103,34 @@ export default function SettingsPage() {
       gradingSystem: payload.school.grading_system ?? 'percentage'
     });
 
-    setSelectedGrades(payload.school.grades_offered.length ? payload.school.grades_offered : DEFAULT_GRADE_LEVELS.slice(0, 6));
-
+    setSelectedGrades(grades.length ? grades : []);
     setLoading(false);
   }, [reset, withAuthHeaders]);
 
   useEffect(() => {
-    const parsedGrades = parseDelimitedValues(gradesOfferedValue);
-    if (parsedGrades.join(',') !== selectedGrades.join(',')) {
-      setSelectedGrades(parsedGrades);
-    }
-  }, [gradesOfferedValue, selectedGrades]);
-
-  useEffect(() => {
     void loadProfile();
   }, [loadProfile]);
+
+  const toggleGrade = (grade: string) => {
+    setSelectedGrades((current) => {
+      const next = current.includes(grade)
+        ? current.filter((g) => g !== grade)
+        : [...current, grade];
+      setValue('gradesOffered', next.join(', '), { shouldValidate: true, shouldDirty: true });
+      return next;
+    });
+  };
+
+  const selectAllGrades = () => {
+    const all = DEFAULT_GRADE_LEVELS.slice();
+    setSelectedGrades(all);
+    setValue('gradesOffered', all.join(', '), { shouldValidate: true, shouldDirty: true });
+  };
+
+  const clearAllGrades = () => {
+    setSelectedGrades([]);
+    setValue('gradesOffered', '', { shouldValidate: true, shouldDirty: true });
+  };
 
   const onSubmit = handleSubmit(async (values) => {
     setSaving(true);
@@ -138,7 +149,7 @@ export default function SettingsPage() {
         province: values.province,
         schoolType: values.schoolType,
         dateFormat: values.dateFormat,
-        gradesOffered: splitGrades(values.gradesOffered),
+        gradesOffered: selectedGrades,
         principalName: values.principalName,
         phone: values.phone,
         academicYearStart: values.academicYearStart,
@@ -217,27 +228,61 @@ export default function SettingsPage() {
             <input className="input-base" {...register('province')} />
           </Field>
 
-          <Field label="Grades Offered" error={errors.gradesOffered?.message}>
-            <select
-              multiple
-              value={selectedGrades}
-              onChange={(event) => {
-                const grades = Array.from(event.target.selectedOptions).map((option) => option.value);
-                setSelectedGrades(grades);
-                setValue('gradesOffered', grades.join(', '), { shouldValidate: true, shouldDirty: true });
-              }}
-              className="input-base min-h-40"
-            >
-              {gradePickerOptions.map((grade) => (
-                <option key={grade} value={grade}>
-                  Grade {grade}
-                </option>
-              ))}
-            </select>
-            <p className="mt-2 text-xs leading-5 text-slate-500">
-              Saving this list will automatically create current-year class rows for these grades, so they are available in students, fees, attendance, and reports without manual class creation.
-            </p>
-          </Field>
+          {/* Grades Offered — Checkbox Grid (replaces multi-select) */}
+          <div className="md:col-span-2">
+            <span className="mb-3 block text-sm font-semibold text-slate-700">Grades Offered</span>
+            <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
+              <div className="mb-3 flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={selectAllGrades}
+                  className="rounded-full border border-brand-200 bg-white px-3 py-1.5 text-xs font-semibold text-brand-700 transition hover:bg-brand-50"
+                >
+                  Select All Grades 1–12
+                </button>
+                <button
+                  type="button"
+                  onClick={clearAllGrades}
+                  className="rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 transition hover:bg-slate-100"
+                >
+                  Clear All
+                </button>
+                <span className="ml-auto text-xs font-semibold text-brand-700">
+                  {selectedGrades.length} selected
+                </span>
+              </div>
+              <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8">
+                {ALL_GRADE_OPTIONS.map((grade) => {
+                  const checked = selectedGrades.includes(grade);
+                  return (
+                    <button
+                      key={grade}
+                      type="button"
+                      onClick={() => toggleGrade(grade)}
+                      className={`flex items-center gap-2 rounded-xl border px-3 py-2.5 text-sm font-semibold transition ${
+                        checked
+                          ? 'border-brand-300 bg-brand-50 text-brand-700'
+                          : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'
+                      }`}
+                    >
+                      {checked ? (
+                        <CheckSquare className="h-4 w-4 shrink-0 text-brand-600" />
+                      ) : (
+                        <Square className="h-4 w-4 shrink-0 text-slate-400" />
+                      )}
+                      <span>Gr {grade}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              {errors.gradesOffered?.message && (
+                <p className="mt-2 text-sm text-red-600">{errors.gradesOffered.message}</p>
+              )}
+              <p className="mt-3 text-xs leading-5 text-slate-500">
+                Selecting a grade will automatically create a class row for that grade in the current academic year (if one does not already exist). Deselecting a grade will NOT delete existing classes.
+              </p>
+            </div>
+          </div>
 
           <Field label="Principal Name" error={errors.principalName?.message}>
             <input className="input-base" {...register('principalName')} />
@@ -247,11 +292,11 @@ export default function SettingsPage() {
             <input className="input-base" {...register('phone')} />
           </Field>
 
-          <Field label="Academic Year Start" error={errors.academicYearStart?.message}>
+          <Field label="Academic Year Start (Month)" error={errors.academicYearStart?.message}>
             <input type="number" min={1} max={12} className="input-base" {...register('academicYearStart', { valueAsNumber: true })} />
           </Field>
 
-          <Field label="Academic Year End" error={errors.academicYearEnd?.message}>
+          <Field label="Academic Year End (Month)" error={errors.academicYearEnd?.message}>
             <input type="number" min={1} max={12} className="input-base" {...register('academicYearEnd', { valueAsNumber: true })} />
           </Field>
 
@@ -263,6 +308,40 @@ export default function SettingsPage() {
                 <option value="letter_grade">Letter Grade</option>
               </select>
             </Field>
+          </div>
+
+          {/* School Logo */}
+          <div className="md:col-span-2">
+            <span className="mb-3 block text-sm font-semibold text-slate-700">School Logo</span>
+            <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
+              <ImageUpload
+                currentUrl={logoUrl}
+                bucket="school-assets"
+                storagePath={`${school?.id ?? 'unknown'}/logo`}
+                label=""
+                shape="square"
+                onUpload={async (url) => {
+                  setLogoUrl(url);
+                  const authHeaders = await withAuthHeaders();
+                  await fetch('/api/school/profile', {
+                    method: 'PATCH',
+                    headers: { 'Content-Type': 'application/json', ...(authHeaders ?? {}) },
+                    body: JSON.stringify({ logoUrl: url.split('?')[0] })
+                  });
+                  await refreshAuth();
+                }}
+                onDelete={async () => {
+                  setLogoUrl(null);
+                  const authHeaders = await withAuthHeaders();
+                  await fetch('/api/school/profile', {
+                    method: 'PATCH',
+                    headers: { 'Content-Type': 'application/json', ...(authHeaders ?? {}) },
+                    body: JSON.stringify({ logoUrl: null })
+                  });
+                  await refreshAuth();
+                }}
+              />
+            </div>
           </div>
 
           <div className="md:col-span-2 flex justify-end">

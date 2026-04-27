@@ -14,7 +14,7 @@ import type { Database } from '@/types/database.types';
 
 const messageSchema = z.object({
   message: z.string().min(4, 'Enter a longer message.'),
-  conversationId: z.string().uuid().optional().or(z.literal('')),
+  conversationId: z.string().uuid().nullable().optional().or(z.literal('')),
   reset: z.boolean().optional(),
   mode: z.enum(['general', 'at-risk-students', 'report-generator', 'teacher-workload', 'attendance-summary', 'fee-follow-up']).optional()
 });
