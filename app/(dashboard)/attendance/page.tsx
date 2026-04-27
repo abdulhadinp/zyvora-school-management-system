@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { CalendarCheck2, CheckCheck, ChevronDown, ChevronUp, Filter, Loader2, Save, Trash2, UserCheck } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '@/hooks/useAuth';
+import { clearCachedGetResponses, fetchJsonWithCache } from '@/lib/school/client-cache';
 import { createClient } from '@/lib/supabase/client';
 import { normalizeGradeOptions } from '@/lib/grade-options';
 import { formatSchoolDate, isAcademicYearForFormat } from '@/lib/school/date';
@@ -44,7 +45,8 @@ export default function AttendancePage() {
   const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
   const [draftStatusByStudent, setDraftStatusByStudent] = useState<Record<string, Database['public']['Enums']['attendance_status']>>({});
 
-  const fetchData = useCallback(async () => {
+  const fetchData = useCallback(async (options?: { silent?: boolean }) => {
+    const silent = options?.silent ?? false;
     if (!school?.id) {
       setRecords([]);
       setStudents([]);
@@ -53,33 +55,33 @@ export default function AttendancePage() {
       return;
     }
 
-    setLoading(true);
+    if (!silent) {
+      setLoading(true);
+    }
     const { data: sessionData } = await supabase.auth.getSession();
     const accessToken = sessionData.session?.access_token ?? '';
 
-    const response = await fetch('/api/school/records?resource=attendance', {
-      method: 'GET',
-      headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined,
-      cache: 'no-store'
-    });
+    try {
+      const headers = accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined;
+      const payload = await fetchJsonWithCache<{
+        rows?: AttendanceWithRelations[];
+        students?: StudentRow[];
+        classes?: ClassRow[];
+        error?: string;
+      }>('/api/school/records?resource=attendance', { method: 'GET', headers }, 15_000);
 
-    const payload = (await response.json()) as {
-      rows?: AttendanceWithRelations[];
-      students?: StudentRow[];
-      classes?: ClassRow[];
-      error?: string;
-    };
-
-    if (!response.ok) {
-      toast.error(payload.error ?? 'Unable to load attendance records.');
-      setLoading(false);
-      return;
+      setRecords(payload.rows ?? []);
+      setStudents(payload.students ?? []);
+      setClasses(payload.classes ?? []);
+      if (!silent) {
+        setLoading(false);
+      }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Unable to load attendance records.');
+      if (!silent) {
+        setLoading(false);
+      }
     }
-
-    setRecords(payload.rows ?? []);
-    setStudents(payload.students ?? []);
-    setClasses(payload.classes ?? []);
-    setLoading(false);
   }, [school?.id]);
 
   useEffect(() => {
@@ -206,7 +208,8 @@ export default function AttendancePage() {
 
     toast.success(existing ? `${student.full_name} attendance updated.` : `${student.full_name} attendance saved.`);
     setSavingStudentId(null);
-    void fetchData();
+    clearCachedGetResponses();
+    void fetchData({ silent: true });
   };
 
   const markAllStatus = (status: Database['public']['Enums']['attendance_status']) => {
@@ -274,7 +277,8 @@ export default function AttendancePage() {
     }
 
     setIsSavingAll(false);
-    void fetchData();
+    clearCachedGetResponses();
+    void fetchData({ silent: true });
   };
 
   const deleteRow = async (student: StudentRow) => {
@@ -314,7 +318,8 @@ export default function AttendancePage() {
 
     toast.success(`${student.full_name} attendance deleted.`);
     setSavingStudentId(null);
-    void fetchData();
+    clearCachedGetResponses();
+    void fetchData({ silent: true });
   };
 
   return (

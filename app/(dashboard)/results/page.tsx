@@ -7,6 +7,7 @@ import { BarChart3, ChevronDown, ChevronUp, Download, FileUp, Filter, Loader2, S
 import { toast } from 'sonner';
 import * as XLSX from 'xlsx';
 import { useAuth } from '@/hooks/useAuth';
+import { clearCachedGetResponses, fetchJsonWithCache } from '@/lib/school/client-cache';
 import { createClient } from '@/lib/supabase/client';
 import { isAcademicYearForFormat } from '@/lib/school/date';
 import type { Database } from '@/types/database.types';
@@ -67,7 +68,8 @@ function ResultsPageContent() {
   const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
   const [draftRows, setDraftRows] = useState<Record<string, DraftMark>>({});
 
-  const fetchData = useCallback(async () => {
+  const fetchData = useCallback(async (options?: { silent?: boolean }) => {
+    const silent = options?.silent ?? false;
     if (!school?.id) {
       setResults([]);
       setStudents([]);
@@ -78,56 +80,56 @@ function ResultsPageContent() {
       return;
     }
 
-    setLoading(true);
+    if (!silent) {
+      setLoading(true);
+    }
     const { data: sessionData } = await supabase.auth.getSession();
     const accessToken = sessionData.session?.access_token ?? '';
 
-    const [resultsResponse, studentsResponse, classesResponse, examsResponse, subjectsResponse] = await Promise.all([
-      fetch('/api/school/records?resource=results', {
-        method: 'GET',
-        headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined,
-        cache: 'no-store'
-      }),
-      fetch('/api/school/records?resource=students', {
-        method: 'GET',
-        headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined,
-        cache: 'no-store'
-      }),
-      fetch('/api/school/records?resource=classes', {
-        method: 'GET',
-        headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined,
-        cache: 'no-store'
-      }),
-      fetch('/api/school/records?resource=exams', {
-        method: 'GET',
-        headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined,
-        cache: 'no-store'
-      }),
-      fetch('/api/school/records?resource=subjects', {
-        method: 'GET',
-        headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined,
-        cache: 'no-store'
-      })
-    ]);
+    try {
+      const headers = accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined;
+      const [resultsPayload, studentsPayload, classesPayload, examsPayload, subjectsPayload] = await Promise.all([
+        fetchJsonWithCache<{ rows?: ResultWithRelations[]; error?: string }>(
+          '/api/school/records?resource=results',
+          { method: 'GET', headers },
+          15_000
+        ),
+        fetchJsonWithCache<{ rows?: StudentRow[]; error?: string }>(
+          '/api/school/records?resource=students',
+          { method: 'GET', headers },
+          15_000
+        ),
+        fetchJsonWithCache<{ rows?: ClassRow[]; error?: string }>(
+          '/api/school/records?resource=classes',
+          { method: 'GET', headers },
+          15_000
+        ),
+        fetchJsonWithCache<{ rows?: ExamRow[]; error?: string }>(
+          '/api/school/records?resource=exams',
+          { method: 'GET', headers },
+          15_000
+        ),
+        fetchJsonWithCache<{ rows?: SubjectRow[]; error?: string }>(
+          '/api/school/records?resource=subjects',
+          { method: 'GET', headers },
+          15_000
+        )
+      ]);
 
-    const resultsPayload = (await resultsResponse.json()) as { rows?: ResultWithRelations[]; error?: string };
-    const studentsPayload = (await studentsResponse.json()) as { rows?: StudentRow[]; error?: string };
-    const classesPayload = (await classesResponse.json()) as { rows?: ClassRow[]; error?: string };
-    const examsPayload = (await examsResponse.json()) as { rows?: ExamRow[]; error?: string };
-    const subjectsPayload = (await subjectsResponse.json()) as { rows?: SubjectRow[]; error?: string };
-
-    if (!resultsResponse.ok) toast.error(resultsPayload.error ?? 'Unable to load results.');
-    if (!studentsResponse.ok) toast.error(studentsPayload.error ?? 'Unable to load students.');
-    if (!classesResponse.ok) toast.error(classesPayload.error ?? 'Unable to load classes.');
-    if (!examsResponse.ok) toast.error(examsPayload.error ?? 'Unable to load exams.');
-    if (!subjectsResponse.ok) toast.error(subjectsPayload.error ?? 'Unable to load subjects.');
-
-    setResults(resultsPayload.rows ?? []);
-    setStudents(studentsPayload.rows ?? []);
-    setClasses(classesPayload.rows ?? []);
-    setExams(examsPayload.rows ?? []);
-    setSubjects(subjectsPayload.rows ?? []);
-    setLoading(false);
+      setResults(resultsPayload.rows ?? []);
+      setStudents(studentsPayload.rows ?? []);
+      setClasses(classesPayload.rows ?? []);
+      setExams(examsPayload.rows ?? []);
+      setSubjects(subjectsPayload.rows ?? []);
+      if (!silent) {
+        setLoading(false);
+      }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Unable to load result data.');
+      if (!silent) {
+        setLoading(false);
+      }
+    }
   }, [school?.id]);
 
   useEffect(() => {
@@ -329,7 +331,8 @@ function ResultsPageContent() {
 
     toast.success(existing ? `${student.full_name} result updated.` : `${student.full_name} result saved.`);
     setSavingStudentId(null);
-    void fetchData();
+    clearCachedGetResponses();
+    void fetchData({ silent: true });
   };
 
   const deleteRow = async (student: StudentRow) => {
@@ -369,7 +372,8 @@ function ResultsPageContent() {
 
     toast.success(`${student.full_name} result deleted.`);
     setSavingStudentId(null);
-    void fetchData();
+    clearCachedGetResponses();
+    void fetchData({ silent: true });
   };
 
   const selectedExam = exams.find((row) => row.id === selectedExamId);
@@ -527,7 +531,8 @@ function ResultsPageContent() {
       }
 
       toast.success(`${saved} marks saved. ${skipped > 0 ? `${skipped} rows skipped.` : ''}`);
-      void fetchData();
+      clearCachedGetResponses();
+      void fetchData({ silent: true });
     } catch (err) {
       toast.error(`Import failed: ${err instanceof Error ? err.message : 'Unknown error'}`);
     }

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { CircleDollarSign, History, Loader2, Save, Trash2, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '@/hooks/useAuth';
+import { clearCachedGetResponses, fetchJsonWithCache } from '@/lib/school/client-cache';
 import { createClient } from '@/lib/supabase/client';
 import { normalizeGradeOptions } from '@/lib/grade-options';
 import { formatSchoolDate, isAcademicYearForFormat } from '@/lib/school/date';
@@ -53,7 +54,8 @@ export default function FeesPage() {
   const [bulkAmount, setBulkAmount] = useState('');
   const [bulkDueDate, setBulkDueDate] = useState('');
 
-  const fetchData = useCallback(async () => {
+  const fetchData = useCallback(async (options?: { silent?: boolean }) => {
+    const silent = options?.silent ?? false;
     if (!school?.id) {
       setRows([]);
       setStudents([]);
@@ -62,40 +64,44 @@ export default function FeesPage() {
       return;
     }
 
-    setLoading(true);
+    if (!silent) {
+      setLoading(true);
+    }
     const { data: sessionData } = await supabase.auth.getSession();
     const accessToken = sessionData.session?.access_token ?? '';
 
-    const [feesResponse, studentsResponse, classesResponse] = await Promise.all([
-      fetch('/api/school/records?resource=fees', {
-        method: 'GET',
-        headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined,
-        cache: 'no-store'
-      }),
-      fetch('/api/school/records?resource=students', {
-        method: 'GET',
-        headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined,
-        cache: 'no-store'
-      }),
-      fetch('/api/school/records?resource=classes', {
-        method: 'GET',
-        headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined,
-        cache: 'no-store'
-      })
-    ]);
+    try {
+      const headers = accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined;
+      const [feesPayload, studentsPayload, classesPayload] = await Promise.all([
+        fetchJsonWithCache<{ rows?: FeeRow[]; error?: string }>(
+          '/api/school/records?resource=fees',
+          { method: 'GET', headers },
+          15_000
+        ),
+        fetchJsonWithCache<{ rows?: StudentRow[]; error?: string }>(
+          '/api/school/records?resource=students',
+          { method: 'GET', headers },
+          15_000
+        ),
+        fetchJsonWithCache<{ rows?: ClassRow[]; error?: string }>(
+          '/api/school/records?resource=classes',
+          { method: 'GET', headers },
+          15_000
+        )
+      ]);
 
-    const feesPayload = (await feesResponse.json()) as { rows?: FeeRow[]; error?: string };
-    const studentsPayload = (await studentsResponse.json()) as { rows?: StudentRow[]; error?: string };
-    const classesPayload = (await classesResponse.json()) as { rows?: ClassRow[]; error?: string };
-
-    if (!feesResponse.ok) toast.error(feesPayload.error ?? 'Unable to load fees.');
-    if (!studentsResponse.ok) toast.error(studentsPayload.error ?? 'Unable to load students.');
-    if (!classesResponse.ok) toast.error(classesPayload.error ?? 'Unable to load classes.');
-
-    setRows(feesPayload.rows ?? []);
-    setStudents(studentsPayload.rows ?? []);
-    setClasses(classesPayload.rows ?? []);
-    setLoading(false);
+      setRows(feesPayload.rows ?? []);
+      setStudents(studentsPayload.rows ?? []);
+      setClasses(classesPayload.rows ?? []);
+      if (!silent) {
+        setLoading(false);
+      }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Unable to load fees data.');
+      if (!silent) {
+        setLoading(false);
+      }
+    }
   }, [school?.id]);
 
   useEffect(() => {
@@ -283,7 +289,8 @@ export default function FeesPage() {
 
     toast.success(existing ? `${student.full_name} fee updated.` : `${student.full_name} fee saved.`);
     setSavingStudentId(null);
-    void fetchData();
+    clearCachedGetResponses();
+    void fetchData({ silent: true });
   };
 
   const deleteRow = async (student: StudentRow) => {
@@ -323,7 +330,8 @@ export default function FeesPage() {
 
     toast.success(`${student.full_name} fee deleted.`);
     setSavingStudentId(null);
-    void fetchData();
+    clearCachedGetResponses();
+    void fetchData({ silent: true });
   };
 
   const visibleStudents = useMemo(() => {

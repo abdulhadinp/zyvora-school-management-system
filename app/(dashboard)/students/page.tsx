@@ -22,7 +22,7 @@ import {
 import { toast } from 'sonner';
 import * as XLSX from 'xlsx';
 import { useAuth } from '@/hooks/useAuth';
-import { fetchJsonWithCache } from '@/lib/school/client-cache';
+import { clearCachedGetResponses, fetchJsonWithCache } from '@/lib/school/client-cache';
 import { createClient } from '@/lib/supabase/client';
 import { normalizeGradeOptions } from '@/lib/grade-options';
 import { isAcademicYearForFormat } from '@/lib/school/date';
@@ -237,7 +237,8 @@ function StudentsPageContent() {
   });
   const watchClassId = watch('classId');
 
-  const fetchStudents = useCallback(async () => {
+  const fetchStudents = useCallback(async (options?: { silent?: boolean }) => {
+    const silent = options?.silent ?? false;
     if (!school?.id) {
       setPayload(null);
       setParents([]);
@@ -245,7 +246,9 @@ function StudentsPageContent() {
       return;
     }
 
-    setIsFetching(true);
+    if (!silent) {
+      setIsFetching(true);
+    }
     const { data: sessionData } = await supabase.auth.getSession();
     const accessToken = sessionData.session?.access_token ?? '';
     const params = new URLSearchParams({ resource: 'students' });
@@ -273,7 +276,9 @@ function StudentsPageContent() {
       setParents([]);
     }
 
-    setIsFetching(false);
+    if (!silent) {
+      setIsFetching(false);
+    }
   }, [academicYearFilter, classFilter, school?.id]);
 
   useEffect(() => {
@@ -711,7 +716,8 @@ function StudentsPageContent() {
     toast.success(editingStudent ? 'Student updated successfully.' : (parentMode === 'create' ? 'Student added and parent linked successfully.' : 'Student added successfully.'));
     closeForm();
     setIsSaving(false);
-    void fetchStudents();
+    clearCachedGetResponses();
+    void fetchStudents({ silent: true });
   });
 
   const deleteStudent = async (student: StudentManagementRecord) => {
@@ -742,7 +748,8 @@ function StudentsPageContent() {
     }
 
     toast.success('Student deleted successfully.');
-    void fetchStudents();
+    clearCachedGetResponses();
+    void fetchStudents({ silent: true });
   };
 
   const resetAllFilters = () => {
@@ -940,7 +947,8 @@ function StudentsPageContent() {
         ? `${result.inserted ?? records.length} students imported. ${skipped.length} rows skipped (rows: ${skipped.slice(0, 5).join(', ')}${skipped.length > 5 ? '…' : ''}).`
         : `${result.inserted ?? records.length} students imported successfully.`;
       toast.success(msg);
-      void fetchStudents();
+      clearCachedGetResponses();
+      void fetchStudents({ silent: true });
     } catch (err) {
       toast.error(`Failed to parse file: ${err instanceof Error ? err.message : 'Unknown error'}`);
     }

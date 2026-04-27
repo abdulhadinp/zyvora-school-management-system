@@ -95,6 +95,7 @@ export default function DashboardLayout({
   const [mobileOpen, setMobileOpen] = useState(false);
   const [bellOpen, setBellOpen] = useState(false);
   const bellRef = useRef<HTMLDivElement>(null);
+  const mainScrollRef = useRef<HTMLElement | null>(null);
   const { rows: notifications, unreadCount, markRead, deleteNotification } = useNotifications(school?.id);
 
   // Close bell dropdown on outside click
@@ -124,6 +125,39 @@ export default function DashboardLayout({
     setMobileOpen(false);
   }, [pathname]);
 
+  useEffect(() => {
+    for (const section of navSections) {
+      for (const item of section.items) {
+        router.prefetch(item.href);
+      }
+    }
+  }, [router]);
+
+  useEffect(() => {
+    const element = mainScrollRef.current;
+    if (!element) {
+      return;
+    }
+
+    const key = `dashboard-scroll:${pathname}`;
+    const saved = window.sessionStorage.getItem(key);
+    if (saved) {
+      const parsed = Number.parseInt(saved, 10);
+      if (Number.isFinite(parsed)) {
+        element.scrollTo({ top: parsed, behavior: 'auto' });
+      }
+    }
+
+    const onScroll = () => {
+      window.sessionStorage.setItem(key, String(element.scrollTop));
+    };
+
+    element.addEventListener('scroll', onScroll);
+    return () => {
+      element.removeEventListener('scroll', onScroll);
+    };
+  }, [pathname]);
+
   const displayName = useMemo(() => {
     if (school?.name) {
       return school.name;
@@ -139,7 +173,6 @@ export default function DashboardLayout({
     const supabase = createClient();
     await supabase.auth.signOut();
     router.push('/login');
-    router.refresh();
   };
 
   return (
@@ -172,6 +205,9 @@ export default function DashboardLayout({
                         <Link
                           key={item.href}
                           href={item.href}
+                          prefetch
+                          scroll={false}
+                          onMouseEnter={() => router.prefetch(item.href)}
                           className={`flex items-center gap-3 rounded-2xl px-4 py-3 text-sm font-semibold transition ${active ? 'bg-brand-600 text-white shadow-soft' : 'text-slate-600 hover:bg-slate-100 hover:text-brand-700'}`}
                         >
                           <Icon className="h-4 w-4" />
@@ -332,7 +368,10 @@ export default function DashboardLayout({
                           <Link
                             key={item.href}
                             href={item.href}
+                            prefetch
+                            scroll={false}
                             onClick={() => setMobileOpen(false)}
+                            onMouseEnter={() => router.prefetch(item.href)}
                             className={`flex items-center gap-3 rounded-2xl px-4 py-3 text-sm font-semibold transition ${active ? 'bg-brand-600 text-white' : 'border border-slate-200 bg-slate-50 text-slate-700'}`}
                           >
                             <Icon className="h-4 w-4" />
@@ -347,7 +386,7 @@ export default function DashboardLayout({
             </div>
           ) : null}
 
-          <main className="min-h-0 flex-1 overflow-y-auto bg-transparent px-4 py-6 sm:px-6 lg:px-8">
+          <main ref={mainScrollRef} className="min-h-0 flex-1 overflow-y-auto bg-transparent px-4 py-6 sm:px-6 lg:px-8">
             {children}
           </main>
         </div>

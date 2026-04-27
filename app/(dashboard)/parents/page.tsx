@@ -7,6 +7,7 @@ import { Loader2, Plus, Users } from 'lucide-react';
 import { toast } from 'sonner';
 import { createClient } from '@/lib/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
+import { clearCachedGetResponses, fetchJsonWithCache } from '@/lib/school/client-cache';
 import { parentFormSchema, type ParentFormValues } from '@/lib/validations/parent';
 import type { Database } from '@/types/database.types';
 
@@ -47,29 +48,30 @@ export default function ParentsPage() {
     }
   });
 
-  const fetchParents = useCallback(async () => {
+  const fetchParents = useCallback(async (options?: { silent?: boolean }) => {
+    const silent = options?.silent ?? false;
     const { data: sessionData } = await supabase.auth.getSession();
     const accessToken = sessionData.session?.access_token ?? '';
-    setIsFetching(true);
-
-    const response = await fetch('/api/parents', {
-      method: 'GET',
-      headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined,
-      cache: 'no-store'
-    });
-
-    const payload = (await response.json()) as ParentPayload;
-
-    if (!response.ok) {
-      toast.error(payload.error ?? 'Unable to load parents.');
-      setIsFetching(false);
-      return;
+    if (!silent) {
+      setIsFetching(true);
     }
 
-    setParents(payload.parents ?? []);
-    setLinkedStudents(payload.linkedStudents ?? []);
-    setStudents(payload.students ?? []);
-    setIsFetching(false);
+    try {
+      const headers = accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined;
+      const payload = await fetchJsonWithCache<ParentPayload>('/api/parents', { method: 'GET', headers }, 15_000);
+
+      setParents(payload.parents ?? []);
+      setLinkedStudents(payload.linkedStudents ?? []);
+      setStudents(payload.students ?? []);
+      if (!silent) {
+        setIsFetching(false);
+      }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Unable to load parents.');
+      if (!silent) {
+        setIsFetching(false);
+      }
+    }
   }, []);
 
   useEffect(() => {
@@ -163,7 +165,8 @@ export default function ParentsPage() {
     toast.success('Parent details updated.');
     setIsUpdating(false);
     closeEditParent();
-    void fetchParents();
+    clearCachedGetResponses();
+    void fetchParents({ silent: true });
   };
 
   const onSubmit = handleSubmit(async (values) => {
@@ -197,7 +200,8 @@ export default function ParentsPage() {
       password: '',
       studentIds: []
     });
-    void fetchParents();
+    clearCachedGetResponses();
+    void fetchParents({ silent: true });
   });
 
   return (

@@ -6,6 +6,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { CheckSquare, Loader2, Save, Settings, Square } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '@/hooks/useAuth';
+import { clearCachedGetResponses, fetchJsonWithCache } from '@/lib/school/client-cache';
 import { createClient } from '@/lib/supabase/client';
 import { DEFAULT_GRADE_LEVELS } from '@/lib/grade-options';
 import { schoolProfileSchema, type SchoolProfileFormValues } from '@/lib/validations/schoolProfile';
@@ -68,43 +69,55 @@ export default function SettingsPage() {
     return accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined;
   }, []);
 
-  const loadProfile = useCallback(async () => {
-    setLoading(true);
+  const loadProfile = useCallback(async (options?: { silent?: boolean }) => {
+    const silent = options?.silent ?? false;
+    if (!silent) {
+      setLoading(true);
+    }
     const authHeaders = await withAuthHeaders();
 
-    const response = await fetch('/api/school/profile', {
-      method: 'GET',
-      headers: authHeaders,
-      cache: 'no-store'
-    });
+    try {
+      const payload = await fetchJsonWithCache<SchoolProfilePayload>(
+        '/api/school/profile',
+        { method: 'GET', headers: authHeaders },
+        15_000
+      );
 
-    const payload = (await response.json()) as SchoolProfilePayload;
+      if (!payload.school) {
+        toast.error(payload.error ?? 'Unable to load school profile.');
+        if (!silent) {
+          setLoading(false);
+        }
+        return;
+      }
 
-    if (!response.ok || !payload.school) {
-      toast.error(payload.error ?? 'Unable to load school profile.');
-      setLoading(false);
-      return;
+      const grades = payload.school.grades_offered ?? [];
+      setLogoUrl(payload.school.logo_url ?? null);
+      reset({
+        schoolName: payload.school.name ?? '',
+        address: payload.school.address ?? '',
+        district: payload.school.district ?? '',
+        province: payload.school.province ?? '',
+        schoolType: payload.school.type ?? 'private',
+        dateFormat: payload.school.date_format ?? 'ad',
+        gradesOffered: grades.join(', '),
+        principalName: payload.profile?.fullName ?? '',
+        phone: payload.profile?.phone ?? '',
+        academicYearStart: payload.school.academic_year_start ?? 4,
+        academicYearEnd: payload.school.academic_year_end ?? 3,
+        gradingSystem: payload.school.grading_system ?? 'percentage'
+      });
+
+      setSelectedGrades(grades.length ? grades : []);
+      if (!silent) {
+        setLoading(false);
+      }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Unable to load school profile.');
+      if (!silent) {
+        setLoading(false);
+      }
     }
-
-    const grades = payload.school.grades_offered ?? [];
-    setLogoUrl(payload.school.logo_url ?? null);
-    reset({
-      schoolName: payload.school.name ?? '',
-      address: payload.school.address ?? '',
-      district: payload.school.district ?? '',
-      province: payload.school.province ?? '',
-      schoolType: payload.school.type ?? 'private',
-      dateFormat: payload.school.date_format ?? 'ad',
-      gradesOffered: grades.join(', '),
-      principalName: payload.profile?.fullName ?? '',
-      phone: payload.profile?.phone ?? '',
-      academicYearStart: payload.school.academic_year_start ?? 4,
-      academicYearEnd: payload.school.academic_year_end ?? 3,
-      gradingSystem: payload.school.grading_system ?? 'percentage'
-    });
-
-    setSelectedGrades(grades.length ? grades : []);
-    setLoading(false);
   }, [reset, withAuthHeaders]);
 
   useEffect(() => {
@@ -167,9 +180,10 @@ export default function SettingsPage() {
     }
 
     toast.success('School profile updated successfully.');
+    clearCachedGetResponses();
     await refreshAuth();
     setSaving(false);
-    void loadProfile();
+    void loadProfile({ silent: true });
   });
 
   if (loading) {

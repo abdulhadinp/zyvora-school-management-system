@@ -6,6 +6,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { CalendarRange, Loader2, Pencil, Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '@/hooks/useAuth';
+import { clearCachedGetResponses, fetchJsonWithCache } from '@/lib/school/client-cache';
 import { createClient } from '@/lib/supabase/client';
 import { timetableFormSchema, type TimetableFormValues } from '@/lib/validations/academic';
 import type { Database } from '@/types/database.types';
@@ -46,7 +47,8 @@ export default function TimetablePage() {
     defaultValues
   });
 
-  const fetchData = useCallback(async () => {
+  const fetchData = useCallback(async (options?: { silent?: boolean }) => {
+    const silent = options?.silent ?? false;
     if (!school?.id) {
       setRows([]);
       setClasses([]);
@@ -56,31 +58,50 @@ export default function TimetablePage() {
       return;
     }
 
-    setLoading(true);
+    if (!silent) {
+      setLoading(true);
+    }
     const { data: sessionData } = await supabase.auth.getSession();
     const accessToken = sessionData.session?.access_token ?? '';
-    const [timetableResponse, classesResponse, subjectsResponse, teachersResponse] = await Promise.all([
-      fetch('/api/school/records?resource=timetable', { method: 'GET', headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined, cache: 'no-store' }),
-      fetch('/api/school/records?resource=classes', { method: 'GET', headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined, cache: 'no-store' }),
-      fetch('/api/school/records?resource=subjects', { method: 'GET', headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined, cache: 'no-store' }),
-      fetch('/api/school/records?resource=teachers', { method: 'GET', headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined, cache: 'no-store' })
-    ]);
 
-    const timetablePayload = (await timetableResponse.json()) as { rows?: TimetableRow[]; error?: string };
-    const classesPayload = (await classesResponse.json()) as { rows?: ClassRow[]; error?: string };
-    const subjectsPayload = (await subjectsResponse.json()) as { rows?: SubjectRow[]; error?: string };
-    const teachersPayload = (await teachersResponse.json()) as { rows?: TeacherRow[]; error?: string };
+    try {
+      const headers = accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined;
+      const [timetablePayload, classesPayload, subjectsPayload, teachersPayload] = await Promise.all([
+        fetchJsonWithCache<{ rows?: TimetableRow[]; error?: string }>(
+          '/api/school/records?resource=timetable',
+          { method: 'GET', headers },
+          15_000
+        ),
+        fetchJsonWithCache<{ rows?: ClassRow[]; error?: string }>(
+          '/api/school/records?resource=classes',
+          { method: 'GET', headers },
+          15_000
+        ),
+        fetchJsonWithCache<{ rows?: SubjectRow[]; error?: string }>(
+          '/api/school/records?resource=subjects',
+          { method: 'GET', headers },
+          15_000
+        ),
+        fetchJsonWithCache<{ rows?: TeacherRow[]; error?: string }>(
+          '/api/school/records?resource=teachers',
+          { method: 'GET', headers },
+          15_000
+        )
+      ]);
 
-    if (!timetableResponse.ok) toast.error(timetablePayload.error ?? 'Unable to load timetable.');
-    if (!classesResponse.ok) toast.error(classesPayload.error ?? 'Unable to load classes.');
-    if (!subjectsResponse.ok) toast.error(subjectsPayload.error ?? 'Unable to load subjects.');
-    if (!teachersResponse.ok) toast.error(teachersPayload.error ?? 'Unable to load teachers.');
-
-    setRows(timetablePayload.rows ?? []);
-    setClasses(classesPayload.rows ?? []);
-    setSubjects(subjectsPayload.rows ?? []);
-    setTeachers(teachersPayload.rows ?? []);
-    setLoading(false);
+      setRows(timetablePayload.rows ?? []);
+      setClasses(classesPayload.rows ?? []);
+      setSubjects(subjectsPayload.rows ?? []);
+      setTeachers(teachersPayload.rows ?? []);
+      if (!silent) {
+        setLoading(false);
+      }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Unable to load timetable data.');
+      if (!silent) {
+        setLoading(false);
+      }
+    }
   }, [school?.id]);
 
   useEffect(() => {
@@ -135,7 +156,8 @@ export default function TimetablePage() {
     setOpen(false);
     setEditing(null);
     reset(defaultValues);
-    void fetchData();
+    clearCachedGetResponses();
+    void fetchData({ silent: true });
   });
 
   const editRow = (row: TimetableRow) => {
@@ -180,7 +202,8 @@ export default function TimetablePage() {
     }
 
     toast.success('Timetable entry deleted.');
-    void fetchData();
+    clearCachedGetResponses();
+    void fetchData({ silent: true });
   };
 
   const classMap = new Map(classes.map((item) => [item.id, `${item.grade}${item.section ? `-${item.section}` : ''}`]));

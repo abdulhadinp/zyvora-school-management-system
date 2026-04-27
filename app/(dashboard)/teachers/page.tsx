@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '@/hooks/useAuth';
+import { clearCachedGetResponses, fetchJsonWithCache } from '@/lib/school/client-cache';
 import { createClient } from '@/lib/supabase/client';
 import { teacherFormSchema, type TeacherFormValues } from '@/lib/validations/academic';
 import type { TeacherManagementPayload, TeacherManagementRecord } from '@/lib/school/contracts';
@@ -79,33 +80,38 @@ export default function TeachersPage() {
   const selectedSubjects = watch('subjects')?.split(',').map((item) => item.trim()).filter(Boolean) ?? [];
   const selectedClasses = watch('classesAssigned')?.split(',').map((item) => item.trim()).filter(Boolean) ?? [];
 
-  const fetchTeachers = useCallback(async () => {
+  const fetchTeachers = useCallback(async (options?: { silent?: boolean }) => {
+    const silent = options?.silent ?? false;
     if (!school?.id) {
       setPayload(null);
       setLoading(false);
       return;
     }
 
-    setLoading(true);
+    if (!silent) {
+      setLoading(true);
+    }
     const { data: sessionData } = await supabase.auth.getSession();
     const accessToken = sessionData.session?.access_token ?? '';
-    const response = await fetch('/api/school/insights?resource=teachers', {
-      method: 'GET',
-      headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined,
-      cache: 'no-store'
-    });
+    try {
+      const headers = accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined;
+      const nextPayload = await fetchJsonWithCache<TeacherManagementPayload & { error?: string }>(
+        '/api/school/insights?resource=teachers',
+        { method: 'GET', headers },
+        20_000
+      );
 
-    const nextPayload = (await response.json()) as TeacherManagementPayload & { error?: string };
-
-    if (!response.ok) {
-      toast.error(nextPayload.error ?? 'Unable to load teachers.');
+      setPayload(nextPayload);
+      if (!silent) {
+        setLoading(false);
+      }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Unable to load teachers.');
       setPayload(null);
-      setLoading(false);
-      return;
+      if (!silent) {
+        setLoading(false);
+      }
     }
-
-    setPayload(nextPayload);
-    setLoading(false);
   }, [school?.id]);
 
   useEffect(() => {
@@ -268,7 +274,8 @@ export default function TeachersPage() {
     setOpen(false);
     setEditing(null);
     reset(defaultValues);
-    void fetchTeachers();
+    clearCachedGetResponses();
+    void fetchTeachers({ silent: true });
   });
 
   const editTeacher = (teacher: TeacherManagementRecord) => {
@@ -318,7 +325,8 @@ export default function TeachersPage() {
     }
 
     toast.success('Teacher deleted.');
-    void fetchTeachers();
+    clearCachedGetResponses();
+    void fetchTeachers({ silent: true });
   };
 
   return (

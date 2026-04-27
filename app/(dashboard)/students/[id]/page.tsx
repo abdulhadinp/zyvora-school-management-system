@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   BookOpen,
@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '@/hooks/useAuth';
+import { fetchJsonWithCache } from '@/lib/school/client-cache';
 import { createClient } from '@/lib/supabase/client';
 import { formatSchoolDate } from '@/lib/school/date';
 import type { Database } from '@/types/database.types';
@@ -44,32 +45,28 @@ export default function StudentDetailPage() {
   const [fees, setFees] = useState<FeeRow[]>([]);
   const [isLoading, setIsLoading] = useState(true);
 
-  useEffect(() => {
-    const fetchDetails = async () => {
-      if (!studentId) {
-        return;
-      }
+  const fetchDetails = useCallback(async () => {
+    if (!studentId) {
+      return;
+    }
 
-      setIsLoading(true);
+    setIsLoading(true);
 
-      const { data: sessionData } = await supabase.auth.getSession();
-      const accessToken = sessionData.session?.access_token ?? '';
-      const response = await fetch(`/api/school/records?resource=student-detail&studentId=${studentId}`, {
-        method: 'GET',
-        headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined,
-        cache: 'no-store'
-      });
+    const { data: sessionData } = await supabase.auth.getSession();
+    const accessToken = sessionData.session?.access_token ?? '';
 
-      const payload = (await response.json()) as {
+    try {
+      const headers = accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined;
+      const payload = await fetchJsonWithCache<{
         student?: StudentRow;
         parent?: ParentRow | null;
         attendance?: AttendanceRow[];
         results?: ResultRow[];
         fees?: FeeRow[];
         error?: string;
-      };
+      }>(`/api/school/records?resource=student-detail&studentId=${studentId}`, { method: 'GET', headers }, 15_000);
 
-      if (!response.ok || !payload.student) {
+      if (!payload.student) {
         toast.error(payload.error ?? 'Student not found.');
         setIsLoading(false);
         return;
@@ -81,10 +78,15 @@ export default function StudentDetailPage() {
       setResults(payload.results ?? []);
       setFees(payload.fees ?? []);
       setIsLoading(false);
-    };
-
-    void fetchDetails();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Unable to load student details.');
+      setIsLoading(false);
+    }
   }, [studentId]);
+
+  useEffect(() => {
+    void fetchDetails();
+  }, [fetchDetails]);
 
   const attendanceSummary = useMemo(() => {
     const total = attendance.length;

@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -14,6 +14,7 @@ import {
   Users
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { clearCachedGetResponses, fetchJsonWithCache } from '@/lib/school/client-cache';
 import { createClient } from '@/lib/supabase/client';
 import type { Database } from '@/types/database.types';
 
@@ -84,26 +85,26 @@ export default function ClassDetailPage() {
   const [loading, setLoading] = useState(true);
   const [promoting, setPromoting] = useState(false);
 
-  useEffect(() => {
-    const loadClass = async () => {
-      if (!classId) {
-        setLoading(false);
-        return;
-      }
+  const loadClass = useCallback(async () => {
+    if (!classId) {
+      setLoading(false);
+      return;
+    }
 
-      setLoading(true);
+    setLoading(true);
 
-      const { data: sessionData } = await supabase.auth.getSession();
-      const accessToken = sessionData.session?.access_token ?? '';
-      const response = await fetch(`/api/school/records?resource=class-detail&classId=${classId}`, {
-        method: 'GET',
-        headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined,
-        cache: 'no-store'
-      });
+    const { data: sessionData } = await supabase.auth.getSession();
+    const accessToken = sessionData.session?.access_token ?? '';
 
-      const payload = (await response.json()) as ClassDetailPayload;
+    try {
+      const headers = accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined;
+      const payload = await fetchJsonWithCache<ClassDetailPayload>(
+        `/api/school/records?resource=class-detail&classId=${classId}`,
+        { method: 'GET', headers },
+        15_000
+      );
 
-      if (!response.ok || !payload.class) {
+      if (!payload.class) {
         toast.error(payload.error ?? 'Class not found.');
         setLoading(false);
         return;
@@ -117,10 +118,15 @@ export default function ClassDetailPage() {
       setAttendance(payload.attendance ?? []);
       setResults(payload.results ?? []);
       setLoading(false);
-    };
-
-    void loadClass();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Unable to load class detail.');
+      setLoading(false);
+    }
   }, [classId]);
+
+  useEffect(() => {
+    void loadClass();
+  }, [loadClass]);
 
   const classLabel = useMemo(() => {
     if (!classRow) {
@@ -209,7 +215,8 @@ export default function ClassDetailPage() {
 
     toast.success(`Promoted ${payload.promotedCount ?? 0} students to grade ${payload.nextGrade ?? nextGrade}.`);
     setPromoting(false);
-    window.location.reload();
+    clearCachedGetResponses();
+    void loadClass();
   };
 
   if (loading) {

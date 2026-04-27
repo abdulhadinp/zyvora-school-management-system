@@ -6,6 +6,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { BookOpen, Loader2, Pencil, Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '@/hooks/useAuth';
+import { clearCachedGetResponses, fetchJsonWithCache } from '@/lib/school/client-cache';
 import { createClient } from '@/lib/supabase/client';
 import { normalizeGradeOptions } from '@/lib/grade-options';
 import { subjectFormSchema, type SubjectFormValues } from '@/lib/validations/academic';
@@ -38,33 +39,38 @@ export default function SubjectsPage() {
     defaultValues
   });
 
-  const fetchSubjects = useCallback(async () => {
+  const fetchSubjects = useCallback(async (options?: { silent?: boolean }) => {
+    const silent = options?.silent ?? false;
     if (!school?.id) {
       setSubjects([]);
       setLoading(false);
       return;
     }
 
-    setLoading(true);
+    if (!silent) {
+      setLoading(true);
+    }
     const { data: sessionData } = await supabase.auth.getSession();
     const accessToken = sessionData.session?.access_token ?? '';
-    const response = await fetch('/api/school/records?resource=subjects', {
-      method: 'GET',
-      headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined,
-      cache: 'no-store'
-    });
+    try {
+      const headers = accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined;
+      const payload = await fetchJsonWithCache<{ rows?: SubjectRow[]; error?: string }>(
+        '/api/school/records?resource=subjects',
+        { method: 'GET', headers },
+        15_000
+      );
 
-    const payload = (await response.json()) as { rows?: SubjectRow[]; error?: string };
-
-    if (!response.ok) {
-      toast.error(payload.error ?? 'Unable to load subjects.');
-      setLoading(false);
-      return;
+      const rows = gradeFilter === 'all' ? (payload.rows ?? []) : (payload.rows ?? []).filter((subject) => subject.grade === gradeFilter);
+      setSubjects(rows);
+      if (!silent) {
+        setLoading(false);
+      }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Unable to load subjects.');
+      if (!silent) {
+        setLoading(false);
+      }
     }
-
-    const rows = gradeFilter === 'all' ? (payload.rows ?? []) : (payload.rows ?? []).filter((subject) => subject.grade === gradeFilter);
-    setSubjects(rows);
-    setLoading(false);
   }, [gradeFilter, school?.id]);
 
   useEffect(() => {
@@ -116,7 +122,8 @@ export default function SubjectsPage() {
     setOpen(false);
     setEditing(null);
     reset(defaultValues);
-    void fetchSubjects();
+    clearCachedGetResponses();
+    void fetchSubjects({ silent: true });
   });
 
   const editSubject = (row: SubjectRow) => {
@@ -158,7 +165,8 @@ export default function SubjectsPage() {
     }
 
     toast.success('Subject deleted.');
-    void fetchSubjects();
+    clearCachedGetResponses();
+    void fetchSubjects({ silent: true });
   };
 
   return (

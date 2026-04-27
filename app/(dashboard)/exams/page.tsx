@@ -6,6 +6,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { ClipboardList, Loader2, Pencil, Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '@/hooks/useAuth';
+import { clearCachedGetResponses, fetchJsonWithCache } from '@/lib/school/client-cache';
 import { createClient } from '@/lib/supabase/client';
 import { normalizeGradeOptions } from '@/lib/grade-options';
 import { formatSchoolDate } from '@/lib/school/date';
@@ -42,32 +43,37 @@ export default function ExamsPage() {
   });
   const currentAcademicYear = getCurrentAcademicYearLabel(school?.date_format ?? 'ad');
 
-  const fetchExams = useCallback(async () => {
+  const fetchExams = useCallback(async (options?: { silent?: boolean }) => {
+    const silent = options?.silent ?? false;
     if (!school?.id) {
       setExams([]);
       setLoading(false);
       return;
     }
 
-    setLoading(true);
+    if (!silent) {
+      setLoading(true);
+    }
     const { data: sessionData } = await supabase.auth.getSession();
     const accessToken = sessionData.session?.access_token ?? '';
-    const response = await fetch('/api/school/records?resource=exams', {
-      method: 'GET',
-      headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined,
-      cache: 'no-store'
-    });
+    try {
+      const headers = accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined;
+      const payload = await fetchJsonWithCache<{ rows?: ExamRow[]; error?: string }>(
+        '/api/school/records?resource=exams',
+        { method: 'GET', headers },
+        15_000
+      );
 
-    const payload = (await response.json()) as { rows?: ExamRow[]; error?: string };
-
-    if (!response.ok) {
-      toast.error(payload.error ?? 'Unable to load exams.');
-      setLoading(false);
-      return;
+      setExams(payload.rows ?? []);
+      if (!silent) {
+        setLoading(false);
+      }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Unable to load exams.');
+      if (!silent) {
+        setLoading(false);
+      }
     }
-
-    setExams(payload.rows ?? []);
-    setLoading(false);
   }, [school?.id]);
 
   useEffect(() => {
@@ -121,7 +127,8 @@ export default function ExamsPage() {
     setOpen(false);
     setEditing(null);
     reset({ ...defaultValues, academicYear: currentAcademicYear });
-    void fetchExams();
+    clearCachedGetResponses();
+    void fetchExams({ silent: true });
   });
 
   const editExam = (row: ExamRow) => {
@@ -164,7 +171,8 @@ export default function ExamsPage() {
     }
 
     toast.success('Exam deleted.');
-    void fetchExams();
+    clearCachedGetResponses();
+    void fetchExams({ silent: true });
   };
 
   return (

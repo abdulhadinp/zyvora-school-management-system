@@ -57,7 +57,6 @@ export default function LoginPage() {
     await refreshAuth();
     toast.success('Welcome back.');
     router.push(nextRoute);
-    router.refresh();
     setSubmitting(false);
   });
 

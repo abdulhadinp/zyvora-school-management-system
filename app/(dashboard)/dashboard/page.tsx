@@ -30,6 +30,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '@/hooks/useAuth';
+import { fetchJsonWithCache } from '@/lib/school/client-cache';
 import { createClient } from '@/lib/supabase/client';
 import { formatSchoolDate } from '@/lib/school/date';
 import type {
@@ -114,23 +115,21 @@ export default function DashboardHomePage() {
     setLoading(true);
     const { data: sessionData } = await supabase.auth.getSession();
     const accessToken = sessionData.session?.access_token ?? '';
-    const response = await fetch('/api/school/insights?resource=dashboard', {
-      method: 'GET',
-      headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined,
-      cache: 'no-store'
-    });
+    try {
+      const headers = accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined;
+      const nextPayload = await fetchJsonWithCache<DashboardInsightsPayload & { error?: string }>(
+        '/api/school/insights?resource=dashboard',
+        { method: 'GET', headers },
+        20_000
+      );
 
-    const nextPayload = (await response.json()) as DashboardInsightsPayload & { error?: string };
-
-    if (!response.ok) {
-      toast.error(nextPayload.error ?? 'Unable to load dashboard insights.');
+      setPayload(nextPayload);
+      setLoading(false);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Unable to load dashboard insights.');
       setPayload(null);
       setLoading(false);
-      return;
     }
-
-    setPayload(nextPayload);
-    setLoading(false);
   }, [school?.id]);
 
   useEffect(() => {

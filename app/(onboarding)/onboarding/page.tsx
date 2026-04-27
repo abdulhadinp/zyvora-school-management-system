@@ -247,7 +247,6 @@ export default function OnboardingPage() {
     await refreshAuth();
     toast.success('Onboarding complete. Welcome to your dashboard.');
     router.push('/dashboard');
-    router.refresh();
     setIsSaving(false);
   });
 

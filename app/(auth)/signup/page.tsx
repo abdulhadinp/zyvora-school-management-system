@@ -46,7 +46,6 @@ export default function SignupPage() {
 
     toast.success('Your account is pending approval.');
     router.push('/pending-approval?signup=1');
-    router.refresh();
     setSubmitting(false);
   });
 

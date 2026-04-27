@@ -7,7 +7,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { AlertTriangle, BookOpenCheck, CalendarRange, Loader2, Pencil, Plus, Trash2, WandSparkles } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '@/hooks/useAuth';
-import { fetchJsonWithCache } from '@/lib/school/client-cache';
+import { clearCachedGetResponses, fetchJsonWithCache } from '@/lib/school/client-cache';
 import { createClient } from '@/lib/supabase/client';
 import { normalizeGradeOptions } from '@/lib/grade-options';
 import { getCurrentAcademicYearLabel, isAcademicYearForFormat } from '@/lib/school/date';
@@ -57,7 +57,8 @@ export default function ClassesPage() {
   );
   const gradeOptions = useMemo(() => normalizeGradeOptions(school?.grades_offered), [school?.grades_offered]);
 
-  const fetchData = useCallback(async () => {
+  const fetchData = useCallback(async (options?: { silent?: boolean }) => {
+    const silent = options?.silent ?? false;
     if (!school?.id) {
       setClasses([]);
       setTeachers([]);
@@ -65,7 +66,9 @@ export default function ClassesPage() {
       return;
     }
 
-    setLoading(true);
+    if (!silent) {
+      setLoading(true);
+    }
     const { data: sessionData } = await supabase.auth.getSession();
     const accessToken = sessionData.session?.access_token ?? '';
     try {
@@ -86,7 +89,9 @@ export default function ClassesPage() {
       setStudents([]);
     }
 
-    setLoading(false);
+    if (!silent) {
+      setLoading(false);
+    }
   }, [school?.id]);
 
   const buildClassLabel = useCallback((grade: string, section: string | null | undefined) => {
@@ -255,7 +260,8 @@ export default function ClassesPage() {
     setRollingOver(false);
     setRolloverOpen(false);
     setTargetAcademicYear('');
-    void fetchData();
+    clearCachedGetResponses();
+    void fetchData({ silent: true });
   };
 
   const onSubmit = handleSubmit(async (values) => {
@@ -352,7 +358,8 @@ export default function ClassesPage() {
     setEditing(null);
     setAssignedTeacherIds([]);
     reset({ ...defaultValues, academicYear: currentAcademicYear });
-    void fetchData();
+    clearCachedGetResponses();
+    void fetchData({ silent: true });
   });
 
   const editClass = (row: ClassRow) => {
@@ -402,7 +409,8 @@ export default function ClassesPage() {
     }
 
     toast.success('Class deleted.');
-    void fetchData();
+    clearCachedGetResponses();
+    void fetchData({ silent: true });
   };
 
   return (
