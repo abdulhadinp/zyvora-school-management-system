@@ -41,3 +41,120 @@ body {
     linear-gradient(to bottom, rgba(148, 163, 184, 0.08) 1px, transparent 1px);
   background-size: 26px 26px;
 }
+
+/* ============================================================
+   SKELETON / PULSE LOADING ANIMATION
+   Used on every page to show "something is loading" immediately
+   instead of a blank screen.
+   ============================================================ */
+@keyframes skeleton-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.4; }
+}
+
+.skeleton {
+  background: linear-gradient(90deg, #e2e8f0 25%, #f1f5f9 50%, #e2e8f0 75%);
+  background-size: 200% 100%;
+  animation: skeleton-shimmer 1.4s ease-in-out infinite;
+  border-radius: 0.5rem;
+}
+
+@keyframes skeleton-shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+.skeleton-card {
+  @apply rounded-[1.75rem] border border-slate-200 bg-white p-6 shadow-soft;
+}
+
+/* ============================================================
+   NAV LINK INSTANT CLICK FEEDBACK
+   Provides immediate visual response (scale + opacity) so users
+   know their click registered even before the route changes.
+   ============================================================ */
+.nav-link-instant {
+  transition: background-color 80ms ease, color 80ms ease, transform 80ms ease, box-shadow 80ms ease;
+  will-change: transform;
+}
+
+.nav-link-instant:active {
+  transform: scale(0.96);
+  opacity: 0.85;
+}
+
+/* ============================================================
+   PAGE TRANSITION ANIMATION
+   Fades + slides in the page content after a nav click.
+   Applied to the <main> element when content changes.
+   ============================================================ */
+@keyframes page-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.page-enter {
+  animation: page-enter 180ms ease-out forwards;
+}
+
+/* ============================================================
+   LOADING BAR (top progress bar, shown during navigation)
+   ============================================================ */
+@keyframes loading-bar {
+  0%   { transform: scaleX(0); opacity: 1; }
+  60%  { transform: scaleX(0.75); opacity: 1; }
+  100% { transform: scaleX(1); opacity: 0; }
+}
+
+.nav-loading-bar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: linear-gradient(90deg, #2563eb, #0ea5e9);
+  transform-origin: left center;
+  z-index: 9999;
+  animation: loading-bar 600ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
+}
+
+/* ============================================================
+   OPENING ANIMATION FOR SECTION CONTENT
+   A subtle reveal that runs when section data loads, preventing
+   the jarring "suddenly appears" feeling.
+   ============================================================ */
+@keyframes section-reveal {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.section-reveal {
+  animation: section-reveal 220ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* ============================================================
+   STAGGERED CARD REVEAL
+   Apply data-delay="0" through data-delay="5" on cards
+   ============================================================ */
+.stagger-card {
+  animation: section-reveal 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.stagger-card:nth-child(1) { animation-delay: 0ms; }
+.stagger-card:nth-child(2) { animation-delay: 40ms; }
+.stagger-card:nth-child(3) { animation-delay: 80ms; }
+.stagger-card:nth-child(4) { animation-delay: 120ms; }
+.stagger-card:nth-child(5) { animation-delay: 160ms; }
+.stagger-card:nth-child(6) { animation-delay: 200ms; }

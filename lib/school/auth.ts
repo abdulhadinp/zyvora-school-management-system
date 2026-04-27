@@ -11,6 +11,25 @@ export type SchoolAccessContext = {
   schoolId: string;
 };
 
+// ---------------------------------------------------------------------------
+// Server-side in-process token → profile cache.
+// Supabase JWT tokens are typically valid for 1 hour. We cache the resolved
+// profile for 90 seconds so every API route doesn't need to hit the DB twice
+// (getUser + users table) on every single request.
+// ---------------------------------------------------------------------------
+type ProfileCacheEntry = {
+  profile: Pick<UserRow, 'id' | 'full_name' | 'role' | 'school_id'>;
+  expiresAt: number;
+};
+
+const TOKEN_PROFILE_TTL = 90_000; // 90 seconds
+const profileCache = new Map<string, ProfileCacheEntry>();
+
+// Use the last 32 chars of the token as a key fingerprint to avoid huge keys
+function tokenFingerprint(token: string) {
+  return token.slice(-32);
+}
+
 export async function requireSchoolRoles(
   request: Request,
   allowedRoles: UserRole[] = ['school_admin', 'super_admin']
@@ -24,21 +43,42 @@ export async function requireSchoolRoles(
     }
 
     const admin = createAdminClient();
-    const { data: authData } = await admin.auth.getUser(accessToken);
-    const user = authData.user;
+    const fp = tokenFingerprint(accessToken);
+    const now = Date.now();
 
-    if (!user) {
-      return { error: NextResponse.json({ error: 'Unauthorized' }, { status: 401 }) };
-    }
+    // Try cache first — avoids getUser() + DB query on hot paths
+    const cached = profileCache.get(fp);
+    let profile: Pick<UserRow, 'id' | 'full_name' | 'role' | 'school_id'> | null = null;
 
-    const { data: profile, error } = await admin
-      .from('users')
-      .select('id, full_name, role, school_id')
-      .eq('id', user.id)
-      .maybeSingle<Pick<UserRow, 'id' | 'full_name' | 'role' | 'school_id'>>();
+    if (cached && cached.expiresAt > now) {
+      profile = cached.profile;
+    } else {
+      // Verify token with Supabase auth
+      const { data: authData } = await admin.auth.getUser(accessToken);
+      const user = authData.user;
 
-    if (error || !profile) {
-      return { error: NextResponse.json({ error: 'Unable to resolve account context.' }, { status: 403 }) };
+      if (!user) {
+        return { error: NextResponse.json({ error: 'Unauthorized' }, { status: 401 }) };
+      }
+
+      const { data: freshProfile, error } = await admin
+        .from('users')
+        .select('id, full_name, role, school_id')
+        .eq('id', user.id)
+        .maybeSingle<Pick<UserRow, 'id' | 'full_name' | 'role' | 'school_id'>>();
+
+      if (error || !freshProfile) {
+        return { error: NextResponse.json({ error: 'Unable to resolve account context.' }, { status: 403 }) };
+      }
+
+      profile = freshProfile;
+      profileCache.set(fp, { profile, expiresAt: now + TOKEN_PROFILE_TTL });
+
+      // Prune cache when it grows large (simple LRU-lite: evict oldest 20%)
+      if (profileCache.size > 500) {
+        const keys = Array.from(profileCache.keys());
+        keys.slice(0, Math.floor(keys.length * 0.2)).forEach((k) => profileCache.delete(k));
+      }
     }
 
     if (!allowedRoles.includes(profile.role)) {

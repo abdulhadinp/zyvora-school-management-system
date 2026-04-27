@@ -5,9 +5,9 @@ import {
   buildDashboardInsightsPayload,
   buildSchoolOverview,
   buildStudentManagementPayload,
-  buildTeacherManagementPayload,
-  fetchSchoolInsightDatasets
+  buildTeacherManagementPayload
 } from '@/lib/school/insights';
+import { getCachedInsightDatasets } from '@/lib/school/insightCache';
 
 const resourceSchema = z.enum(['dashboard', 'students', 'teachers', 'analytics']);
 
@@ -32,7 +32,10 @@ export async function GET(request: Request) {
   }
 
   try {
-    const datasets = await fetchSchoolInsightDatasets(guard.admin, guard.schoolId);
+    // Use the server-side 2-minute cache — avoids 9 Supabase queries on every page hit.
+    // After any mutation the mutations route calls invalidateInsightCache() so data stays fresh.
+    const datasets = await getCachedInsightDatasets(guard.admin, guard.schoolId);
+
     const scopedDatasets =
       parsedResource.data === 'students' && (classId || academicYear)
         ? (() => {

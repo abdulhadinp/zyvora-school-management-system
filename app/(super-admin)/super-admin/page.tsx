@@ -43,8 +43,11 @@ export default function SuperAdminPage() {
     return accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined;
   }, []);
 
-  const fetchSchools = useCallback(async () => {
-    setIsFetching(true);
+  const fetchSchools = useCallback(async (options?: { silent?: boolean }) => {
+    const silent = options?.silent ?? false;
+    if (!silent) {
+      setIsFetching(true);
+    }
     const authHeaders = await getAuthHeaders();
     const response = await fetch('/api/super-admin/schools', {
       method: 'GET',
@@ -56,12 +59,16 @@ export default function SuperAdminPage() {
 
     if (!response.ok) {
       toast.error(payload.error ?? 'Unable to load school requests.');
-      setIsFetching(false);
+      if (!silent) {
+        setIsFetching(false);
+      }
       return;
     }
 
     setSchools(payload.schools ?? []);
-    setIsFetching(false);
+    if (!silent) {
+      setIsFetching(false);
+    }
   }, [getAuthHeaders]);
 
   useEffect(() => {
@@ -105,7 +112,7 @@ export default function SuperAdminPage() {
 
     toast.success(`School status updated to ${status}.`);
     setUpdatingId(null);
-    void fetchSchools();
+    void fetchSchools({ silent: true });
   };
 
   const stats = useMemo(() => {

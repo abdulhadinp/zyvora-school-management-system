@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bell,
   BookOpen,
@@ -84,6 +84,9 @@ const navSections: NavSection[] = [
   }
 ];
 
+// All nav hrefs flattened — used for prefetching
+const allNavHrefs = navSections.flatMap((s) => s.items.map((i) => i.href));
+
 export default function DashboardLayout({
   children
 }: Readonly<{
@@ -94,6 +97,7 @@ export default function DashboardLayout({
   const { school, role, user, loading } = useAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [bellOpen, setBellOpen] = useState(false);
+  const [navigating, setNavigating] = useState(false);
   const bellRef = useRef<HTMLDivElement>(null);
   const mainScrollRef = useRef<HTMLElement | null>(null);
   const { rows: notifications, unreadCount, markRead, deleteNotification } = useNotifications(school?.id);
@@ -121,18 +125,20 @@ export default function DashboardLayout({
     };
   }, [mobileOpen]);
 
+  // Hide loading bar and mobile nav when pathname settles
   useEffect(() => {
     setMobileOpen(false);
+    setNavigating(false);
   }, [pathname]);
 
+  // Prefetch all nav routes once on mount
   useEffect(() => {
-    for (const section of navSections) {
-      for (const item of section.items) {
-        router.prefetch(item.href);
-      }
+    for (const href of allNavHrefs) {
+      router.prefetch(href);
     }
   }, [router]);
 
+  // Persist scroll position per-route
   useEffect(() => {
     const element = mainScrollRef.current;
     if (!element) {
@@ -152,7 +158,7 @@ export default function DashboardLayout({
       window.sessionStorage.setItem(key, String(element.scrollTop));
     };
 
-    element.addEventListener('scroll', onScroll);
+    element.addEventListener('scroll', onScroll, { passive: true });
     return () => {
       element.removeEventListener('scroll', onScroll);
     };
@@ -175,12 +181,23 @@ export default function DashboardLayout({
     router.push('/login');
   };
 
+  // Instant nav handler: shows loading bar immediately on click,
+  // then navigates. The bar disappears when pathname changes (above effect).
+  const handleNavClick = useCallback((href: string) => {
+    if (pathname !== href) {
+      setNavigating(true);
+    }
+  }, [pathname]);
+
   return (
     <div className="h-screen overflow-hidden bg-transparent subtle-grid">
+      {/* Top loading bar — shown immediately on nav click */}
+      {navigating && <div className="nav-loading-bar" />}
+
       <div className="flex h-full">
         <aside className="hidden h-full w-72 shrink-0 border-r border-white/70 bg-white/80 backdrop-blur lg:flex lg:flex-col">
           <div className="sticky top-0 z-10 border-b border-slate-100 bg-white px-5 py-6">
-            <Link href="/dashboard" className="flex items-center gap-3 rounded-3xl border border-slate-200 bg-slate-50 px-4 py-4 shadow-sm">
+            <Link href="/dashboard" className="flex items-center gap-3 rounded-3xl border border-slate-200 bg-slate-50 px-4 py-4 shadow-sm" onClick={() => handleNavClick('/dashboard')}>
               <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-brand-600 text-white">
                 <LayoutDashboard className="h-6 w-6" />
               </div>
@@ -207,11 +224,14 @@ export default function DashboardLayout({
                           href={item.href}
                           prefetch
                           scroll={false}
+                          onClick={() => handleNavClick(item.href)}
                           onMouseEnter={() => router.prefetch(item.href)}
-                          className={`flex items-center gap-3 rounded-2xl px-4 py-3 text-sm font-semibold transition ${active ? 'bg-brand-600 text-white shadow-soft' : 'text-slate-600 hover:bg-slate-100 hover:text-brand-700'}`}
+                          className={`nav-link-instant flex items-center gap-3 rounded-2xl px-4 py-3 text-sm font-semibold transition-colors ${active ? 'bg-brand-600 text-white shadow-soft' : 'text-slate-600 hover:bg-slate-100 hover:text-brand-700'}`}
                         >
-                          <Icon className="h-4 w-4" />
+                          <Icon className="h-4 w-4 shrink-0" />
                           {item.label}
+                          {/* Active indicator dot on right */}
+                          {active && <span className="ml-auto h-1.5 w-1.5 rounded-full bg-white/70" />}
                         </Link>
                       );
                     })}
@@ -228,7 +248,7 @@ export default function DashboardLayout({
             <button
               type="button"
               onClick={signOut}
-              className="mt-5 inline-flex w-full items-center justify-center rounded-full bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-slate-800"
+              className="mt-5 inline-flex w-full items-center justify-center rounded-full bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-slate-800 active:scale-95"
             >
               Sign out
             </button>
@@ -242,7 +262,7 @@ export default function DashboardLayout({
                 <button
                   type="button"
                   onClick={() => setMobileOpen((open) => !open)}
-                  className="inline-flex h-11 w-11 items-center justify-center rounded-2xl border border-slate-200 bg-white text-slate-700 shadow-sm"
+                  className="inline-flex h-11 w-11 items-center justify-center rounded-2xl border border-slate-200 bg-white text-slate-700 shadow-sm transition active:scale-95"
                 >
                   {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
                 </button>
@@ -276,7 +296,7 @@ export default function DashboardLayout({
                       setBellOpen((open) => !open);
                       if (!bellOpen && unreadCount > 0) void markRead();
                     }}
-                    className="relative flex h-11 w-11 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-600 shadow-sm transition hover:border-brand-200 hover:text-brand-700"
+                    className="relative flex h-11 w-11 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-600 shadow-sm transition hover:border-brand-200 hover:text-brand-700 active:scale-95"
                     title="Notifications"
                   >
                     <Bell className="h-5 w-5" />
@@ -288,7 +308,7 @@ export default function DashboardLayout({
                   </button>
 
                   {bellOpen && (
-                    <div className="absolute right-0 top-14 z-50 w-80 max-w-[calc(100vw-2rem)] rounded-2xl border border-slate-200 bg-white shadow-xl">
+                    <div className="absolute right-0 top-14 z-50 w-80 max-w-[calc(100vw-2rem)] rounded-2xl border border-slate-200 bg-white shadow-xl section-reveal">
                       <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
                         <p className="font-semibold text-slate-900">Notifications</p>
                         {notifications.some((n) => !n.is_read) && (
@@ -344,7 +364,7 @@ export default function DashboardLayout({
                 <button
                   type="button"
                   onClick={signOut}
-                  className="flex h-11 w-11 items-center justify-center rounded-full bg-brand-600 text-sm font-semibold text-white shadow-soft transition hover:bg-brand-700"
+                  className="flex h-11 w-11 items-center justify-center rounded-full bg-brand-600 text-sm font-semibold text-white shadow-soft transition hover:bg-brand-700 active:scale-95"
                   title="Sign out"
                 >
                   {avatarLabel}
@@ -354,7 +374,7 @@ export default function DashboardLayout({
           </header>
 
           {mobileOpen ? (
-            <div className="fixed inset-x-0 bottom-0 top-[76px] z-40 border-b border-slate-200 bg-white px-4 py-4 lg:hidden">
+            <div className="fixed inset-x-0 bottom-0 top-[76px] z-40 border-b border-slate-200 bg-white px-4 py-4 lg:hidden section-reveal">
               <div className="h-full space-y-5 overflow-y-auto pb-8">
                 {navSections.map((section) => (
                   <div key={section.title} className="space-y-2">
@@ -370,11 +390,14 @@ export default function DashboardLayout({
                             href={item.href}
                             prefetch
                             scroll={false}
-                            onClick={() => setMobileOpen(false)}
+                            onClick={() => {
+                              setMobileOpen(false);
+                              handleNavClick(item.href);
+                            }}
                             onMouseEnter={() => router.prefetch(item.href)}
-                            className={`flex items-center gap-3 rounded-2xl px-4 py-3 text-sm font-semibold transition ${active ? 'bg-brand-600 text-white' : 'border border-slate-200 bg-slate-50 text-slate-700'}`}
+                            className={`nav-link-instant flex items-center gap-3 rounded-2xl px-4 py-3 text-sm font-semibold transition-colors ${active ? 'bg-brand-600 text-white' : 'border border-slate-200 bg-slate-50 text-slate-700'}`}
                           >
-                            <Icon className="h-4 w-4" />
+                            <Icon className="h-4 w-4 shrink-0" />
                             {item.label}
                           </Link>
                         );
@@ -386,7 +409,11 @@ export default function DashboardLayout({
             </div>
           ) : null}
 
-          <main ref={mainScrollRef} className="min-h-0 flex-1 overflow-y-auto bg-transparent px-4 py-6 sm:px-6 lg:px-8">
+          <main
+            ref={mainScrollRef}
+            key={pathname}
+            className="page-enter min-h-0 flex-1 overflow-y-auto bg-transparent px-4 py-6 sm:px-6 lg:px-8"
+          >
             {children}
           </main>
         </div>

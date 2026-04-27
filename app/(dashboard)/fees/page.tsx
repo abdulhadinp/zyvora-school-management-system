@@ -352,7 +352,7 @@ export default function FeesPage() {
   }, [latestFeeByStudent, today, visibleStudents]);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 section-reveal">
       <section className="panel-surface bg-gradient-to-br from-white via-amber-50 to-white p-6 lg:p-8">
         <div className="space-y-4">
           <div>
@@ -441,7 +441,20 @@ export default function FeesPage() {
             </thead>
             <tbody className="divide-y divide-slate-200">
               {loading ? (
-                <tr><td colSpan={8} className="px-5 py-10 text-center text-sm text-slate-500"><span className="inline-flex items-center gap-2"><Loader2 className="h-4 w-4 animate-spin" />Loading fees...</span></td></tr>
+                <>
+                  {[...Array(8)].map((_, i) => (
+                    <tr key={i}>
+                      <td className="px-5 py-4"><div className="skeleton h-4 w-32 mb-1" /><div className="skeleton h-3 w-20" /></td>
+                      <td className="px-5 py-4"><div className="skeleton h-8 w-28 rounded-xl" /></td>
+                      <td className="px-5 py-4"><div className="skeleton h-8 w-24 rounded-xl" /></td>
+                      <td className="px-5 py-4"><div className="skeleton h-8 w-28 rounded-xl" /></td>
+                      <td className="px-5 py-4"><div className="skeleton h-8 w-28 rounded-xl" /></td>
+                      <td className="px-5 py-4"><div className="skeleton h-8 w-24 rounded-xl" /></td>
+                      <td className="px-5 py-4"><div className="skeleton h-8 w-24 rounded-xl" /></td>
+                      <td className="px-5 py-4"><div className="flex justify-end gap-2"><div className="skeleton h-7 w-16 rounded-full" /><div className="skeleton h-7 w-16 rounded-full" /></div></td>
+                    </tr>
+                  ))}
+                </>
               ) : !selectedClassId ? (
                 <tr><td colSpan={8} className="px-5 py-10 text-center text-sm text-slate-500">Select year and class to begin fee entry.</td></tr>
               ) : visibleStudents.length === 0 ? (

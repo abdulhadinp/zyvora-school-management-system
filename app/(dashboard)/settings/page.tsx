@@ -188,9 +188,28 @@ export default function SettingsPage() {
 
   if (loading) {
     return (
-      <div className="panel-surface bg-gradient-to-br from-white via-sky-50 to-emerald-50 p-8 lg:p-10">
-        <div className="inline-flex items-center gap-2 rounded-full bg-slate-100 px-4 py-2 text-sm font-semibold text-slate-700">
-          <Loader2 className="h-4 w-4 animate-spin" /> Loading settings...
+      <div className="space-y-6 section-reveal">
+        <div className="panel-surface p-8 lg:p-10 space-y-4">
+          <div className="skeleton h-8 w-28 rounded-full" />
+          <div className="skeleton h-10 w-80" />
+          <div className="skeleton h-4 w-96 max-w-full" />
+        </div>
+        <div className="panel-surface p-6 lg:p-8">
+          <div className="grid gap-5 md:grid-cols-2">
+            {[...Array(8)].map((_, i) => (
+              <div key={i} className="space-y-2">
+                <div className="skeleton h-4 w-28" />
+                <div className="skeleton h-12 rounded-2xl" />
+              </div>
+            ))}
+            <div className="md:col-span-2 space-y-2">
+              <div className="skeleton h-4 w-32" />
+              <div className="skeleton h-24 rounded-2xl" />
+            </div>
+            <div className="md:col-span-2 flex justify-end">
+              <div className="skeleton h-12 w-36 rounded-full" />
+            </div>
+          </div>
         </div>
       </div>
     );

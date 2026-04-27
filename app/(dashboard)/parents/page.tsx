@@ -205,7 +205,7 @@ export default function ParentsPage() {
   });
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 section-reveal">
       <section className="panel-surface bg-gradient-to-br from-white via-sky-50 to-violet-50 p-6 lg:p-8">
         <div className="inline-flex items-center gap-2 rounded-full bg-brand-50 px-4 py-2 text-sm font-semibold text-brand-700">
           <Users className="h-4 w-4" /> Parent Management
@@ -267,8 +267,14 @@ export default function ParentsPage() {
           <h2 className="font-heading text-2xl font-semibold text-slate-950">Existing Parents</h2>
           <div className="mt-5 space-y-3">
             {isFetching ? (
-              <div className="inline-flex items-center gap-2 rounded-full bg-slate-100 px-4 py-2 text-sm font-medium text-slate-600">
-                <Loader2 className="h-4 w-4 animate-spin" /> Loading parents...
+              <div className="space-y-3">
+                {[...Array(4)].map((_, i) => (
+                  <div key={i} className="rounded-2xl border border-slate-200 bg-slate-50 p-4 space-y-2">
+                    <div className="skeleton h-5 w-40" />
+                    <div className="skeleton h-4 w-28" />
+                    <div className="skeleton h-7 w-24 rounded-full mt-2" />
+                  </div>
+                ))}
               </div>
             ) : parents.length === 0 ? (
               <p className="text-sm text-slate-500">No parent accounts yet.</p>

@@ -1255,14 +1255,23 @@ function StudentsPageContent() {
 
             <tbody className="divide-y divide-slate-200">
               {isFetching ? (
-                <tr>
-                  <td className="px-5 py-10 text-center text-sm text-slate-500" colSpan={8}>
-                    <span className="inline-flex items-center gap-2">
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                      Loading student management data...
-                    </span>
-                  </td>
-                </tr>
+                <>
+                  {[...Array(8)].map((_, i) => (
+                    <tr key={i} className="bg-white">
+                      <td className="px-5 py-4">
+                        <div className="skeleton h-4 w-32 mb-1" />
+                        <div className="skeleton h-3 w-24" />
+                      </td>
+                      <td className="px-5 py-4"><div className="skeleton h-4 w-20" /></td>
+                      <td className="px-5 py-4"><div className="skeleton h-4 w-14" /></td>
+                      <td className="px-5 py-4"><div className="skeleton h-4 w-14" /></td>
+                      <td className="px-5 py-4"><div className="skeleton h-4 w-20" /></td>
+                      <td className="px-5 py-4"><div className="skeleton h-6 w-16 rounded-full" /></td>
+                      <td className="px-5 py-4"><div className="skeleton h-6 w-16 rounded-full" /></td>
+                      <td className="px-5 py-4"><div className="skeleton h-8 w-16 rounded-full ml-auto" /></td>
+                    </tr>
+                  ))}
+                </>
               ) : pagedStudents.length === 0 ? (
                 <tr>
                   <td className="px-5 py-10 text-center text-sm text-slate-500" colSpan={8}>

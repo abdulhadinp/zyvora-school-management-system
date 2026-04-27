@@ -7,7 +7,7 @@ import type { Database } from '@/types/database.types';
 const supabase = createClient();
 type NotificationRow = Database['public']['Tables']['notifications']['Row'];
 
-const POLL_INTERVAL_MS = 30_000; // 30 seconds
+const POLL_INTERVAL_MS = 180_000; // 3 minutes
 
 export function useNotifications(schoolId: string | null | undefined) {
   const [rows, setRows] = useState<NotificationRow[]>([]);
@@ -85,7 +85,11 @@ export function useNotifications(schoolId: string | null | undefined) {
             !ids || ids.includes(n.id) ? { ...n, is_read: true } : n
           )
         );
-        setUnreadCount(0);
+        if (!ids || ids.length === 0) {
+          setUnreadCount(0);
+        } else {
+          setUnreadCount((count) => Math.max(0, count - ids.length));
+        }
       } catch {
         // silent
       }

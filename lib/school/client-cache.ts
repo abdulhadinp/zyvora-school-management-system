@@ -5,6 +5,10 @@ type CacheEntry = {
   data: JsonValue;
 };
 
+// Increased from 20 s to 90 s — data is school-specific and mutated
+// explicitly via clearCachedGetResponses() after every write.
+const DEFAULT_TTL_MS = 90_000;
+
 const responseCache = new Map<string, CacheEntry>();
 const inflightRequests = new Map<string, Promise<JsonValue>>();
 
@@ -31,7 +35,7 @@ function buildCacheKey(url: string, options?: RequestInit) {
 export async function fetchJsonWithCache<T extends JsonValue>(
   url: string,
   options?: RequestInit,
-  ttlMs = 15_000
+  ttlMs = DEFAULT_TTL_MS
 ): Promise<T> {
   const method = (options?.method ?? 'GET').toUpperCase();
 
@@ -54,6 +58,8 @@ export async function fetchJsonWithCache<T extends JsonValue>(
     return cached.data as T;
   }
 
+  // Deduplicate inflight requests — if two components request the same
+  // URL simultaneously only one fetch is issued.
   const activeRequest = inflightRequests.get(key);
   if (activeRequest) {
     return (await activeRequest) as T;

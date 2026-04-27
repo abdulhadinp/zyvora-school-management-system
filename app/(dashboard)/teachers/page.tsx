@@ -330,7 +330,7 @@ export default function TeachersPage() {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 section-reveal">
       <section className="panel-surface bg-gradient-to-br from-white via-sky-50 to-violet-50 p-6 lg:p-8">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
@@ -459,12 +459,29 @@ export default function TeachersPage() {
 
       <section className="grid gap-4 xl:grid-cols-2">
         {loading ? (
-          <div className="rounded-[2rem] border border-slate-200 bg-white px-6 py-12 text-center text-sm text-slate-500 shadow-soft xl:col-span-2">
-            <span className="inline-flex items-center gap-2">
-              <Loader2 className="h-4 w-4 animate-spin" />
-              Loading teacher management data...
-            </span>
-          </div>
+          <>
+            {[...Array(4)].map((_, i) => (
+              <div key={i} className="panel-surface p-6 space-y-4">
+                <div className="flex items-start justify-between gap-4">
+                  <div className="space-y-2">
+                    <div className="skeleton h-7 w-48" />
+                    <div className="skeleton h-4 w-64" />
+                    <div className="skeleton h-4 w-48" />
+                  </div>
+                  <div className="flex gap-2">
+                    <div className="skeleton h-8 w-16 rounded-full" />
+                    <div className="skeleton h-8 w-16 rounded-full" />
+                  </div>
+                </div>
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <div className="skeleton h-20 rounded-[1.25rem]" />
+                  <div className="skeleton h-20 rounded-[1.25rem]" />
+                  <div className="skeleton h-20 rounded-[1.25rem]" />
+                </div>
+                <div className="skeleton h-16 rounded-[1.5rem]" />
+              </div>
+            ))}
+          </>
         ) : filteredTeachers.length === 0 ? (
           <div className="rounded-[2rem] border border-dashed border-slate-300 bg-slate-50 px-6 py-12 text-center text-sm text-slate-500 xl:col-span-2">
             No teachers match the selected filters.

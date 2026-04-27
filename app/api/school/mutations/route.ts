@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { z } from 'zod';
 import { requireSchoolRoles } from '@/lib/school/auth';
+import { invalidateInsightCache } from '@/lib/school/insightCache';
 import type { Database } from '@/types/database.types';
 
 const tableNameSchema = z.enum([
@@ -394,6 +395,7 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: error.message }, { status: 400 });
       }
 
+      invalidateInsightCache(schoolId);
       return NextResponse.json({ ok: true, insertedId: insertedRow?.id ?? null });
     }
 
@@ -442,6 +444,7 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: error.message }, { status: 400 });
       }
 
+      invalidateInsightCache(schoolId);
       return NextResponse.json({ ok: true, inserted: batch.length });
     }
 
@@ -467,6 +470,7 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: error.message }, { status: 400 });
       }
 
+      invalidateInsightCache(schoolId);
       return NextResponse.json({ ok: true });
     }
 
@@ -480,6 +484,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: error.message }, { status: 400 });
     }
 
+    invalidateInsightCache(schoolId);
     return NextResponse.json({ ok: true });
   } catch (err) {
     const error = err instanceof Error ? err : new Error(String(err));

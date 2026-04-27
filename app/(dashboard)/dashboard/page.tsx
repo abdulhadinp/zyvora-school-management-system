@@ -148,8 +148,69 @@ export default function DashboardHomePage() {
 
   if (loading) {
     return (
-      <div className="panel-surface p-10 text-center">
-        <p className="text-sm font-medium text-slate-500">Loading live school insights...</p>
+      <div className="space-y-6 section-reveal">
+        {/* Hero skeleton */}
+        <div className="panel-surface bg-gradient-to-br from-white via-sky-50 to-emerald-50 p-6 lg:p-8">
+          <div className="grid gap-8 lg:grid-cols-[1.15fr_0.85fr] lg:items-center">
+            <div className="space-y-4">
+              <div className="skeleton h-6 w-36" />
+              <div className="skeleton h-12 w-80" />
+              <div className="skeleton h-4 w-96 max-w-full" />
+              <div className="flex gap-3 flex-wrap">
+                <div className="skeleton h-8 w-40 rounded-full" />
+                <div className="skeleton h-8 w-32 rounded-full" />
+                <div className="skeleton h-8 w-36 rounded-full" />
+              </div>
+            </div>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="skeleton h-32 rounded-[1.5rem]" />
+              <div className="skeleton h-32 rounded-[1.5rem]" />
+            </div>
+          </div>
+        </div>
+
+        {/* Stat cards skeleton */}
+        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+          {[...Array(4)].map((_, i) => (
+            <div key={i} className="skeleton-card stagger-card space-y-3">
+              <div className="flex justify-between">
+                <div className="skeleton h-3 w-20" />
+                <div className="skeleton h-10 w-10 rounded-2xl" />
+              </div>
+              <div className="skeleton h-8 w-24" />
+              <div className="skeleton h-3 w-32" />
+            </div>
+          ))}
+        </div>
+
+        {/* Chart skeletons */}
+        <div className="grid gap-6 xl:grid-cols-[1.05fr_0.95fr]">
+          <div className="panel-surface p-6 space-y-4">
+            <div className="skeleton h-4 w-28" />
+            <div className="skeleton h-6 w-40" />
+            <div className="skeleton h-80 w-full rounded-2xl" />
+          </div>
+          <div className="panel-surface p-6 space-y-4">
+            <div className="skeleton h-4 w-28" />
+            <div className="skeleton h-6 w-40" />
+            <div className="skeleton h-80 w-full rounded-2xl" />
+          </div>
+        </div>
+
+        {/* At-risk + workload skeletons */}
+        <div className="grid gap-6 xl:grid-cols-[1.05fr_0.95fr]">
+          {[0, 1].map((col) => (
+            <div key={col} className="panel-surface p-6 space-y-4">
+              <div className="skeleton h-4 w-24" />
+              <div className="skeleton h-6 w-48" />
+              <div className="space-y-3">
+                {[...Array(4)].map((_, i) => (
+                  <div key={i} className="skeleton h-20 w-full rounded-[1.5rem]" />
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
       </div>
     );
   }

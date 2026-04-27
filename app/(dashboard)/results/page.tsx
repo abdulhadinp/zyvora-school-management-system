@@ -541,7 +541,7 @@ function ResultsPageContent() {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 section-reveal">
       <section className="panel-surface bg-gradient-to-br from-white via-sky-50 to-emerald-50 p-6 lg:p-8">
         <div className="space-y-4">
           <div className="flex flex-wrap items-start justify-between gap-4">
@@ -705,14 +705,27 @@ function ResultsPageContent() {
             </thead>
             <tbody className="divide-y divide-slate-200">
                 {loading ? (
-                <tr>
-                  <td colSpan={7} className="px-5 py-10 text-center text-sm text-slate-500">
-                    <span className="inline-flex items-center gap-2">
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                      Loading results...
-                    </span>
-                  </td>
-                </tr>
+                <>
+                  {[...Array(8)].map((_, i) => (
+                    <tr key={i}>
+                      <td className="px-5 py-4">
+                        <div className="skeleton h-4 w-32 mb-1" />
+                        <div className="skeleton h-3 w-20" />
+                      </td>
+                      <td className="px-5 py-4"><div className="skeleton h-8 w-24 rounded-xl" /></td>
+                      <td className="px-5 py-4"><div className="skeleton h-8 w-24 rounded-xl" /></td>
+                      <td className="px-5 py-4"><div className="skeleton h-4 w-16" /></td>
+                      <td className="px-5 py-4"><div className="skeleton h-8 w-16 rounded-xl" /></td>
+                      <td className="px-5 py-4"><div className="skeleton h-8 w-32 rounded-xl" /></td>
+                      <td className="px-5 py-4">
+                        <div className="flex justify-end gap-2">
+                          <div className="skeleton h-7 w-16 rounded-full" />
+                          <div className="skeleton h-7 w-16 rounded-full" />
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </>
                 ) : !selectedClassId ? (
                 <tr>
                   <td colSpan={7} className="px-5 py-10 text-center text-sm text-slate-500">
@@ -813,11 +826,36 @@ function ResultsPageContent() {
 
 function ResultsFallback() {
   return (
-    <div className="rounded-[2rem] border border-slate-200 bg-white p-10 text-center shadow-soft">
-      <span className="inline-flex items-center gap-2 text-sm font-medium text-slate-600">
-        <Loader2 className="h-4 w-4 animate-spin" />
-        Loading results...
-      </span>
+    <div className="space-y-6 section-reveal">
+      <div className="panel-surface bg-gradient-to-br from-white via-sky-50 to-emerald-50 p-6 lg:p-8 space-y-4">
+        <div className="skeleton h-6 w-24 rounded-full" />
+        <div className="skeleton h-10 w-72" />
+        <div className="skeleton h-4 w-96 max-w-full" />
+        <div className="grid gap-4 md:grid-cols-2">
+          <div className="skeleton h-12 rounded-2xl" />
+          <div className="skeleton h-12 rounded-2xl" />
+        </div>
+      </div>
+      <div className="panel-surface overflow-hidden">
+        <div className="border-b border-slate-200 bg-slate-50 px-5 py-4">
+          <div className="skeleton h-4 w-48" />
+        </div>
+        <table className="min-w-full divide-y divide-slate-200">
+          <tbody className="divide-y divide-slate-200">
+            {[...Array(8)].map((_, i) => (
+              <tr key={i}>
+                <td className="px-5 py-4"><div className="skeleton h-4 w-32 mb-1" /><div className="skeleton h-3 w-20" /></td>
+                <td className="px-5 py-4"><div className="skeleton h-8 w-24 rounded-xl" /></td>
+                <td className="px-5 py-4"><div className="skeleton h-8 w-24 rounded-xl" /></td>
+                <td className="px-5 py-4"><div className="skeleton h-4 w-16" /></td>
+                <td className="px-5 py-4"><div className="skeleton h-8 w-16 rounded-xl" /></td>
+                <td className="px-5 py-4"><div className="skeleton h-8 w-32 rounded-xl" /></td>
+                <td className="px-5 py-4"><div className="flex justify-end gap-2"><div className="skeleton h-7 w-16 rounded-full" /><div className="skeleton h-7 w-16 rounded-full" /></div></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }

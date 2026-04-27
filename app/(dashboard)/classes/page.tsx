@@ -414,7 +414,7 @@ export default function ClassesPage() {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 section-reveal">
       <section className="panel-surface bg-gradient-to-br from-white via-sky-50 to-emerald-50 p-6 lg:p-8">
         <div className="flex items-start justify-between gap-4">
           <div>
@@ -460,7 +460,18 @@ export default function ClassesPage() {
             </thead>
             <tbody className="divide-y divide-slate-200">
               {loading ? (
-                <tr><td colSpan={6} className="px-5 py-10 text-center text-sm text-slate-500"><span className="inline-flex items-center gap-2"><Loader2 className="h-4 w-4 animate-spin" />Loading classes...</span></td></tr>
+                <>
+                  {[...Array(6)].map((_, i) => (
+                    <tr key={i}>
+                      <td className="px-5 py-4"><div className="skeleton h-5 w-20" /></td>
+                      <td className="px-5 py-4"><div className="skeleton h-4 w-16" /></td>
+                      <td className="px-5 py-4"><div className="skeleton h-4 w-24" /></td>
+                      <td className="px-5 py-4"><div className="skeleton h-6 w-32 rounded-full" /></td>
+                      <td className="px-5 py-4"><div className="skeleton h-4 w-28" /></td>
+                      <td className="px-5 py-4"><div className="flex justify-end gap-2"><div className="skeleton h-7 w-14 rounded-full" /><div className="skeleton h-7 w-12 rounded-full" /><div className="skeleton h-7 w-16 rounded-full" /></div></td>
+                    </tr>
+                  ))}
+                </>
               ) : classes.length === 0 ? (
                 <tr><td colSpan={6} className="px-5 py-10 text-center text-sm text-slate-500">No classes found.</td></tr>
               ) : (
