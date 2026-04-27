@@ -202,7 +202,7 @@ export default function ParentsPage() {
 
   return (
     <div className="space-y-6">
-      <section className="rounded-[2rem] border border-slate-200 bg-white p-6 shadow-soft lg:p-8">
+      <section className="panel-surface bg-gradient-to-br from-white via-sky-50 to-violet-50 p-6 lg:p-8">
         <div className="inline-flex items-center gap-2 rounded-full bg-brand-50 px-4 py-2 text-sm font-semibold text-brand-700">
           <Users className="h-4 w-4" /> Parent Management
         </div>
@@ -211,7 +211,7 @@ export default function ParentsPage() {
       </section>
 
       <section className="grid gap-6 lg:grid-cols-[1.05fr_0.95fr]">
-        <div className="rounded-[2rem] border border-slate-200 bg-white p-6 shadow-soft">
+        <div className="panel-surface p-6">
           <h2 className="font-heading text-2xl font-semibold text-slate-950">Create Parent Account</h2>
           <form onSubmit={onSubmit} className="mt-5 space-y-4">
             <div>
@@ -259,7 +259,7 @@ export default function ParentsPage() {
           </form>
         </div>
 
-        <div className="rounded-[2rem] border border-slate-200 bg-white p-6 shadow-soft">
+        <div className="panel-surface p-6">
           <h2 className="font-heading text-2xl font-semibold text-slate-950">Existing Parents</h2>
           <div className="mt-5 space-y-3">
             {isFetching ? (
@@ -309,7 +309,7 @@ export default function ParentsPage() {
 
       {editingParent ? (
         <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-950/50 p-4">
-          <div className="mx-auto w-full max-w-3xl rounded-[2rem] border border-slate-200 bg-white p-6 shadow-soft lg:p-8">
+          <div className="mx-auto w-full max-w-3xl panel-surface p-6 lg:p-8">
             <div className="flex items-center justify-between gap-3">
               <div>
                 <h2 className="font-heading text-2xl font-semibold text-slate-950">Edit Parent</h2>

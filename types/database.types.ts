@@ -17,6 +17,7 @@ export type Database = {
           name: string;
           onboarding_complete: boolean;
           province: string | null;
+          date_format: Database['public']['Enums']['school_date_format'];
           status: Database['public']['Enums']['school_status'];
           type: Database['public']['Enums']['school_type'];
         };
@@ -33,6 +34,7 @@ export type Database = {
           name: string;
           onboarding_complete?: boolean;
           province?: string | null;
+          date_format?: Database['public']['Enums']['school_date_format'];
           status?: Database['public']['Enums']['school_status'];
           type?: Database['public']['Enums']['school_type'];
         };
@@ -49,6 +51,7 @@ export type Database = {
           name?: string;
           onboarding_complete?: boolean;
           province?: string | null;
+          date_format?: Database['public']['Enums']['school_date_format'];
           status?: Database['public']['Enums']['school_status'];
           type?: Database['public']['Enums']['school_type'];
         };
@@ -598,6 +601,7 @@ export type Database = {
       grading_system: 'percentage' | 'gpa' | 'letter_grade';
       notice_target_role: 'all' | 'super_admin' | 'school_admin' | 'teacher' | 'parent' | 'student';
       school_status: 'pending' | 'active' | 'suspended' | 'removed';
+      school_date_format: 'ad' | 'bs';
       school_type: 'public' | 'private' | 'community';
       teacher_status: 'active' | 'on_leave' | 'inactive';
       user_role: 'super_admin' | 'school_admin' | 'teacher' | 'parent' | 'student';

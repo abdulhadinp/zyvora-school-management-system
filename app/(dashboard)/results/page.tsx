@@ -2,10 +2,11 @@
 
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { BarChart3, Loader2, Save, Trash2 } from 'lucide-react';
+import { BarChart3, ChevronDown, ChevronUp, Filter, Loader2, Save, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '@/hooks/useAuth';
 import { createClient } from '@/lib/supabase/client';
+import { isAcademicYearForFormat } from '@/lib/school/date';
 import type { Database } from '@/types/database.types';
 
 const supabase = createClient();
@@ -61,6 +62,7 @@ function ResultsPageContent() {
   const [selectedClassId, setSelectedClassId] = useState('');
   const [selectedExamId, setSelectedExamId] = useState('');
   const [selectedSubjectId, setSelectedSubjectId] = useState('');
+  const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
   const [draftRows, setDraftRows] = useState<Record<string, DraftMark>>({});
 
   const fetchData = useCallback(async () => {
@@ -131,12 +133,12 @@ function ResultsPageContent() {
   }, [fetchData]);
 
   const academicYearOptions = useMemo(() => {
-    return Array.from(new Set(classes.map((row) => row.academic_year).filter(Boolean))).sort((a, b) => b.localeCompare(a));
-  }, [classes]);
+    return Array.from(new Set(classes.map((row) => row.academic_year).filter((year) => Boolean(year) && isAcademicYearForFormat(year, school?.date_format ?? 'ad')))).sort((a, b) => b.localeCompare(a));
+  }, [classes, school?.date_format]);
 
   const classOptions = useMemo(() => {
     return classes
-      .filter((row) => !selectedYear || row.academic_year === selectedYear)
+      .filter((row) => (!selectedYear || row.academic_year === selectedYear) && isAcademicYearForFormat(row.academic_year, school?.date_format ?? 'ad'))
       .sort((a, b) => {
         const gradeCompare = String(a.grade).localeCompare(String(b.grade), undefined, { numeric: true });
         if (gradeCompare !== 0) {
@@ -144,7 +146,7 @@ function ResultsPageContent() {
         }
         return String(a.section ?? '').localeCompare(String(b.section ?? ''));
       });
-  }, [classes, selectedYear]);
+  }, [classes, school?.date_format, selectedYear]);
 
   const filteredStudents = useMemo(() => {
     if (!selectedClassId) {
@@ -182,11 +184,11 @@ function ResultsPageContent() {
     }
 
     const yearFromQuery = searchParams.get('academicYear') ?? '';
-    const fallbackYear = yearFromQuery || classes[0]?.academic_year || '';
+    const fallbackYear = yearFromQuery || academicYearOptions[0] || '';
     if (fallbackYear) {
       setSelectedYear(fallbackYear);
     }
-  }, [classes, searchParams, selectedYear]);
+  }, [academicYearOptions, classes.length, searchParams, selectedYear]);
 
   useEffect(() => {
     if (!classOptions.length) {
@@ -215,11 +217,21 @@ function ResultsPageContent() {
     setSelectedClassId(matchedClass?.id ?? classOptions[0]?.id ?? '');
   }, [classOptions, searchParams, selectedClassId]);
 
+  const examOptions = useMemo(
+    () => exams.filter((row) => (!selectedYear || row.academic_year === selectedYear) && isAcademicYearForFormat(row.academic_year, school?.date_format ?? 'ad')),
+    [exams, school?.date_format, selectedYear]
+  );
+
   useEffect(() => {
-    if (!selectedExamId && exams.length > 0) {
-      setSelectedExamId(exams[0].id);
+    if (!examOptions.length) {
+      setSelectedExamId('');
+      return;
     }
-  }, [exams, selectedExamId]);
+
+    if (!selectedExamId || !examOptions.some((row) => row.id === selectedExamId)) {
+      setSelectedExamId(examOptions[0].id);
+    }
+  }, [examOptions, selectedExamId]);
 
   useEffect(() => {
     if (!selectedSubjectId && subjects.length > 0) {
@@ -361,9 +373,16 @@ function ResultsPageContent() {
   const selectedExam = exams.find((row) => row.id === selectedExamId);
   const selectedSubject = subjects.find((row) => row.id === selectedSubjectId);
 
+  const resetFilters = () => {
+    setSelectedYear(academicYearOptions[0] ?? '');
+    setSelectedClassId('');
+    setSelectedExamId('');
+    setSelectedSubjectId(subjects[0]?.id ?? '');
+  };
+
   return (
     <div className="space-y-6">
-      <section className="rounded-[2rem] border border-slate-200 bg-white p-6 shadow-soft lg:p-8">
+      <section className="panel-surface bg-gradient-to-br from-white via-sky-50 to-emerald-50 p-6 lg:p-8">
         <div className="space-y-4">
           <div>
             <div className="inline-flex items-center gap-2 rounded-full bg-brand-50 px-4 py-2 text-sm font-semibold text-brand-700">
@@ -374,7 +393,31 @@ function ResultsPageContent() {
             <p className="mt-3 text-slate-600">Select year and class, then update all student marks in spreadsheet view.</p>
           </div>
 
-          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white/80 p-3">
+            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">
+              <Filter className="h-3.5 w-3.5" />
+              Result Filters
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setShowAdvancedFilters((current) => !current)}
+                className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700"
+              >
+                {showAdvancedFilters ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+                {showAdvancedFilters ? 'Hide advanced' : 'Show advanced'}
+              </button>
+              <button
+                type="button"
+                onClick={resetFilters}
+                className="rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700"
+              >
+                Reset
+              </button>
+            </div>
+          </div>
+
+          <div className="grid gap-4 md:grid-cols-2">
             <label className="space-y-2 text-sm font-semibold text-slate-700">
               Academic Year
               <select
@@ -407,7 +450,10 @@ function ResultsPageContent() {
                 ))}
               </select>
             </label>
+          </div>
 
+          {showAdvancedFilters ? (
+            <div className="grid gap-4 md:grid-cols-2">
             <label className="space-y-2 text-sm font-semibold text-slate-700">
               Exam
               <select
@@ -416,7 +462,7 @@ function ResultsPageContent() {
                 className="w-full rounded-2xl border border-slate-200 px-4 py-3 text-sm text-slate-700"
               >
                 <option value="">Select exam</option>
-                {exams.map((row) => (
+                {examOptions.map((row) => (
                   <option key={row.id} value={row.id}>
                     {row.name} ({row.academic_year})
                   </option>
@@ -440,12 +486,19 @@ function ResultsPageContent() {
                 ))}
               </select>
             </label>
+            </div>
+          ) : null}
+
+          <div className="flex flex-wrap gap-2 text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">
+            <span className="rounded-full border border-slate-200 bg-white px-3 py-1">{filteredStudents.length} students</span>
+            <span className="rounded-full border border-slate-200 bg-white px-3 py-1">{selectedExam ? selectedExam.name : 'No exam selected'}</span>
+            <span className="rounded-full border border-slate-200 bg-white px-3 py-1">{selectedSubject ? selectedSubject.name : 'No subject selected'}</span>
           </div>
         </div>
       </section>
 
-      <section className="overflow-hidden rounded-[2rem] border border-slate-200 bg-white shadow-soft">
-        <div className="border-b border-slate-200 px-5 py-4">
+      <section className="panel-surface overflow-hidden">
+        <div className="border-b border-slate-200/70 bg-white/80 px-5 py-4 backdrop-blur">
           <p className="text-sm font-semibold text-slate-700">
             {selectedExam ? `${selectedExam.name}` : 'Exam not selected'}
             {' · '}
@@ -466,7 +519,7 @@ function ResultsPageContent() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200">
-              {loading ? (
+                {loading ? (
                 <tr>
                   <td colSpan={7} className="px-5 py-10 text-center text-sm text-slate-500">
                     <span className="inline-flex items-center gap-2">
@@ -475,13 +528,13 @@ function ResultsPageContent() {
                     </span>
                   </td>
                 </tr>
-              ) : !selectedClassId ? (
+                ) : !selectedClassId ? (
                 <tr>
                   <td colSpan={7} className="px-5 py-10 text-center text-sm text-slate-500">
                     Select year and class to begin bulk result entry.
                   </td>
                 </tr>
-              ) : filteredStudents.length === 0 ? (
+                ) : filteredStudents.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="px-5 py-10 text-center text-sm text-slate-500">
                     No students found for this class.

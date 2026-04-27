@@ -19,7 +19,9 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '@/hooks/useAuth';
+import { fetchJsonWithCache } from '@/lib/school/client-cache';
 import { createClient } from '@/lib/supabase/client';
+import { formatSchoolDate } from '@/lib/school/date';
 import type { AIConversationMessage, AIConversationPayload } from '@/lib/school/contracts';
 
 const supabase = createClient();
@@ -100,23 +102,22 @@ export default function AIAssistantPage() {
       const accessToken = sessionData.session?.access_token ?? '';
       const query = conversationId ? `?conversationId=${encodeURIComponent(conversationId)}` : '';
 
-      const response = await fetch(`/api/school/ai-assistant${query}`, {
-        method: 'GET',
-        headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined,
-        cache: 'no-store'
-      });
+      try {
+        const nextPayload = await fetchJsonWithCache<AIConversationPayload & { error?: string }>(
+          `/api/school/ai-assistant${query}`,
+          {
+            method: 'GET',
+            headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined
+          },
+          8_000
+        );
 
-      const nextPayload = parseApiPayload(await response.text()) as AIConversationPayload & { error?: string };
-
-      if (!response.ok) {
-        toast.error(nextPayload.error ?? 'Unable to load AI assistant.');
+        setPayload(nextPayload);
+        setActiveConversationId(nextPayload.conversationId ?? null);
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : 'Unable to load AI assistant.');
         setPayload(null);
-        setLoading(false);
-        return;
       }
-
-      setPayload(nextPayload);
-      setActiveConversationId(nextPayload.conversationId ?? null);
       setLoading(false);
     },
     [school?.id]
@@ -243,22 +244,17 @@ export default function AIAssistantPage() {
   }, [displayedMessages, submitting]);
 
   const conversationGroups = useMemo(() => {
-    const formatter = new Intl.DateTimeFormat(undefined, {
-      month: 'short',
-      day: 'numeric',
-      year: 'numeric'
-    });
     const groups = new Map<string, NonNullable<AIConversationPayload['conversations']>>();
 
     for (const conversation of payload?.conversations ?? []) {
-      const key = formatter.format(new Date(conversation.updatedAt));
+      const key = formatSchoolDate(conversation.updatedAt, school?.date_format ?? 'ad');
       const list = groups.get(key) ?? [];
       list.push(conversation);
       groups.set(key, list);
     }
 
     return Array.from(groups.entries());
-  }, [payload?.conversations]);
+  }, [payload?.conversations, school?.date_format]);
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -267,7 +263,7 @@ export default function AIAssistantPage() {
 
   if (loading) {
     return (
-      <div className="rounded-[2rem] border border-slate-200 bg-white p-10 text-center shadow-soft">
+      <div className="panel-surface p-10 text-center">
         <p className="text-sm font-medium text-slate-500">Loading AI assistant...</p>
       </div>
     );
@@ -275,7 +271,7 @@ export default function AIAssistantPage() {
 
   return (
     <div className="space-y-6">
-      <section className="rounded-[2rem] border border-slate-200 bg-white p-5 shadow-soft sm:p-8 lg:p-10">
+      <section className="panel-surface bg-gradient-to-br from-white via-sky-50 to-violet-50 p-5 sm:p-8 lg:p-10">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <div className="inline-flex items-center gap-2 rounded-full bg-brand-50 px-4 py-2 text-sm font-semibold text-brand-700">
@@ -299,9 +295,9 @@ export default function AIAssistantPage() {
         </div>
       </section>
 
-      <div className="grid gap-4 sm:gap-6 xl:h-[calc(100vh-11rem)] xl:grid-cols-[22rem_minmax(0,1fr)] xl:overflow-hidden">
+      <div className="grid gap-4 sm:gap-6 xl:h-[calc(100vh-8.5rem)] xl:grid-cols-[20rem_minmax(0,1fr)_18rem] xl:overflow-hidden">
         <section className="space-y-6 xl:h-full xl:overflow-y-auto xl:pr-2">
-          <div className="rounded-[2rem] border border-slate-200 bg-white p-5 shadow-soft sm:p-6">
+          <div className="panel-surface p-5 sm:p-6">
             <p className="text-sm font-semibold uppercase tracking-[0.2em] text-slate-500">Quick actions</p>
             <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-1">
               {quickActions.map((action) => (
@@ -318,7 +314,7 @@ export default function AIAssistantPage() {
             </div>
           </div>
 
-          <div className="rounded-[2rem] border border-slate-200 bg-white p-5 shadow-soft sm:p-6">
+          <div className="panel-surface p-5 sm:p-6">
             <p className="text-sm font-semibold uppercase tracking-[0.2em] text-slate-500">Live context</p>
             <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-1">
               <InsightTile
@@ -352,7 +348,7 @@ export default function AIAssistantPage() {
             </div>
           </div>
 
-          <div className="rounded-[2rem] border border-slate-200 bg-white p-5 shadow-soft sm:p-6">
+          <div className="panel-surface p-5 sm:p-6">
             <p className="text-sm font-semibold uppercase tracking-[0.2em] text-slate-500">Focus queue</p>
             <div className="mt-4 space-y-3">
               {insights?.atRiskStudents.slice(0, 4).map((student) => (
@@ -386,7 +382,7 @@ export default function AIAssistantPage() {
           </div>
         </section>
 
-        <section className="min-h-[68vh] rounded-[2rem] border border-slate-200 bg-white shadow-soft xl:flex xl:h-full xl:min-h-0 xl:flex-col xl:overflow-hidden">
+        <section className="panel-surface min-h-[76vh] xl:flex xl:h-full xl:min-h-0 xl:flex-col xl:overflow-hidden">
           <div className="border-b border-slate-200 px-4 py-4 sm:px-6 sm:py-5">
             <div className="flex items-center gap-3">
               <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-brand-50 text-brand-700">
@@ -408,7 +404,7 @@ export default function AIAssistantPage() {
                   {historyOpen ? <PanelLeftClose className="h-3.5 w-3.5" /> : <PanelLeftOpen className="h-3.5 w-3.5" />}
                   {historyOpen ? 'Hide history' : 'Show history'}
                 </button>
-                <p className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">
+                <p className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.18em] text-slate-500 xl:hidden">
                   <MessageSquare className="h-3.5 w-3.5" /> Chat history
                 </p>
               </div>
@@ -426,7 +422,7 @@ export default function AIAssistantPage() {
               Tip: Use IDs like <span className="font-semibold text-slate-700">STD-2526-10-A-0001</span> or <span className="font-semibold text-slate-700">TCH-26-0007</span> to query exact student or teacher records.
             </p>
 
-            <div className={`mt-3 space-y-3 pr-1 ${historyOpen ? 'max-h-64 overflow-y-auto' : 'hidden'}`}>
+            <div className={`mt-3 space-y-3 pr-1 xl:hidden ${historyOpen ? 'max-h-64 overflow-y-auto' : 'hidden'}`}>
               {conversationGroups.length === 0 ? (
                 <p className="text-sm text-slate-500">No previous chats yet.</p>
               ) : (
@@ -522,6 +518,52 @@ export default function AIAssistantPage() {
               </button>
             </div>
           </form>
+        </section>
+
+        <section className="panel-surface hidden xl:flex xl:h-full xl:flex-col xl:overflow-hidden">
+          <div className="border-b border-slate-200 px-4 py-4">
+            <p className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">
+              <MessageSquare className="h-3.5 w-3.5" /> Chat history
+            </p>
+            <button
+              type="button"
+              onClick={startNewChat}
+              className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-full border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition hover:border-brand-200 hover:text-brand-700"
+            >
+              <PlusCircle className="h-3.5 w-3.5" /> New chat
+            </button>
+          </div>
+
+          <div className="flex-1 space-y-3 overflow-y-auto p-4">
+            {conversationGroups.length === 0 ? (
+              <p className="text-sm text-slate-500">No previous chats yet.</p>
+            ) : (
+              conversationGroups.map(([dateLabel, conversations]) => (
+                <div key={dateLabel}>
+                  <p className="mb-2 inline-flex items-center gap-1 text-xs font-semibold text-slate-500">
+                    <Clock3 className="h-3.5 w-3.5" /> {dateLabel}
+                  </p>
+                  <div className="space-y-2">
+                    {conversations.map((conversation) => (
+                      <button
+                        key={conversation.id}
+                        type="button"
+                        onClick={() => void openConversation(conversation.id)}
+                        className={`w-full rounded-2xl border px-3 py-2 text-left transition ${
+                          activeConversationId === conversation.id
+                            ? 'border-brand-300 bg-brand-50'
+                            : 'border-slate-200 bg-slate-50 hover:border-brand-200'
+                        }`}
+                      >
+                        <p className="truncate text-sm font-semibold text-slate-800">{conversation.title}</p>
+                        <p className="mt-1 truncate text-xs text-slate-500">{conversation.preview || 'No preview yet'}</p>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
         </section>
       </div>
     </div>

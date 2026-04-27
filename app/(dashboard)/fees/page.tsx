@@ -5,6 +5,8 @@ import { CircleDollarSign, History, Loader2, Save, Trash2, X } from 'lucide-reac
 import { toast } from 'sonner';
 import { useAuth } from '@/hooks/useAuth';
 import { createClient } from '@/lib/supabase/client';
+import { normalizeGradeOptions } from '@/lib/grade-options';
+import { formatSchoolDate, isAcademicYearForFormat } from '@/lib/school/date';
 import type { Database } from '@/types/database.types';
 
 const supabase = createClient();
@@ -101,12 +103,14 @@ export default function FeesPage() {
   }, [fetchData]);
 
   const academicYearOptions = useMemo(() => {
-    return Array.from(new Set(classes.map((row) => row.academic_year).filter(Boolean))).sort((a, b) => b.localeCompare(a));
-  }, [classes]);
+    return Array.from(new Set(classes.map((row) => row.academic_year).filter((year) => Boolean(year) && isAcademicYearForFormat(year, school?.date_format ?? 'ad')))).sort((a, b) => b.localeCompare(a));
+  }, [classes, school?.date_format]);
 
   const classOptions = useMemo(() => {
+    const offeredGrades = new Set(normalizeGradeOptions(school?.grades_offered));
+
     return classes
-      .filter((row) => !selectedYear || row.academic_year === selectedYear)
+      .filter((row) => (!selectedYear || row.academic_year === selectedYear) && offeredGrades.has(row.grade))
       .sort((a, b) => {
         const gradeCompare = String(a.grade).localeCompare(String(b.grade), undefined, { numeric: true });
         if (gradeCompare !== 0) {
@@ -114,7 +118,7 @@ export default function FeesPage() {
         }
         return String(a.section ?? '').localeCompare(String(b.section ?? ''));
       });
-  }, [classes, selectedYear]);
+  }, [classes, school?.grades_offered, selectedYear]);
 
   const filteredStudents = useMemo(() => {
     if (!selectedClassId) {
@@ -330,9 +334,18 @@ export default function FeesPage() {
     });
   }, [filteredStudents, latestFeeByStudent, overdueOnly, isOverdue]);
 
+  const feeStats = useMemo(() => {
+    const latestFees = visibleStudents.map((student) => latestFeeByStudent.get(student.id)).filter((fee): fee is FeeRow => Boolean(fee));
+    const paidCount = latestFees.filter((fee) => fee.status === 'paid').length;
+    const overdueCount = latestFees.filter((fee) => fee.status !== 'paid' && !!fee.due_date && fee.due_date < today).length;
+    const outstandingBalance = latestFees.filter((fee) => fee.status !== 'paid').reduce((sum, fee) => sum + Number(fee.amount), 0);
+
+    return { total: latestFees.length, paidCount, overdueCount, outstandingBalance };
+  }, [latestFeeByStudent, today, visibleStudents]);
+
   return (
     <div className="space-y-6">
-      <section className="rounded-[2rem] border border-slate-200 bg-white p-6 shadow-soft lg:p-8">
+      <section className="panel-surface bg-gradient-to-br from-white via-amber-50 to-white p-6 lg:p-8">
         <div className="space-y-4">
           <div>
             <div className="inline-flex items-center gap-2 rounded-full bg-brand-50 px-4 py-2 text-sm font-semibold text-brand-700">
@@ -343,7 +356,7 @@ export default function FeesPage() {
             <p className="mt-3 text-slate-600">Select year and class, then manage student fee records in spreadsheet view.</p>
           </div>
 
-          <div className="grid gap-4 md:grid-cols-2">
+          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
             <label className="space-y-2 text-sm font-semibold text-slate-700">
               Academic Year
               <select value={selectedYear} onChange={(e) => setSelectedYear(e.target.value)} className="w-full rounded-2xl border border-slate-200 px-4 py-3 text-sm text-slate-700">
@@ -358,11 +371,31 @@ export default function FeesPage() {
                 {classOptions.map((row) => <option key={row.id} value={row.id}>{row.grade}{row.section ? `-${row.section}` : ''}</option>)}
               </select>
             </label>
+            <div className="rounded-[1.5rem] border border-sky-200/70 bg-gradient-to-br from-sky-50 to-white p-4">
+              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">Records</p>
+              <p className="mt-2 font-heading text-3xl font-semibold text-slate-950">{feeStats.total}</p>
+              <p className="text-sm text-slate-600">Latest fee rows in the selected class</p>
+            </div>
+            <div className="rounded-[1.5rem] border border-emerald-200/70 bg-gradient-to-br from-emerald-50 to-white p-4">
+              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">Paid</p>
+              <p className="mt-2 font-heading text-3xl font-semibold text-slate-950">{feeStats.paidCount}</p>
+              <p className="text-sm text-slate-600">Completed payments</p>
+            </div>
+            <div className="rounded-[1.5rem] border border-rose-200/70 bg-gradient-to-br from-rose-50 to-white p-4">
+              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">Overdue</p>
+              <p className="mt-2 font-heading text-3xl font-semibold text-slate-950">{feeStats.overdueCount}</p>
+              <p className="text-sm text-slate-600">Needs follow-up</p>
+            </div>
+            <div className="rounded-[1.5rem] border border-amber-200/70 bg-gradient-to-br from-amber-50 to-white p-4">
+              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">Outstanding</p>
+              <p className="mt-2 font-heading text-3xl font-semibold text-slate-950">NPR {feeStats.outstandingBalance.toFixed(0)}</p>
+              <p className="text-sm text-slate-600">Filtered class balance</p>
+            </div>
           </div>
 
           {/* Bulk fill bar */}
           {filteredStudents.length > 0 && (
-            <div className="flex flex-wrap items-end gap-3 rounded-2xl border border-brand-100 bg-brand-50 p-4">
+            <div className="flex flex-wrap items-end gap-3 rounded-2xl border border-brand-100 bg-white/80 p-4 backdrop-blur">
               <p className="w-full text-xs font-semibold uppercase tracking-widest text-brand-700">Bulk Fill for All Students</p>
               <div className="flex flex-1 flex-wrap gap-3">
                 <input value={bulkFeeType} onChange={(e) => setBulkFeeType(e.target.value)} placeholder="Fee type" className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 w-32" />
@@ -383,7 +416,7 @@ export default function FeesPage() {
         </div>
       </section>
 
-      <section className="overflow-hidden rounded-[2rem] border border-slate-200 bg-white shadow-soft">
+      <section className="panel-surface overflow-hidden">
         <div className="overflow-x-auto">
           <table className="min-w-full divide-y divide-slate-200">
             <thead className="bg-slate-50">
@@ -457,7 +490,7 @@ export default function FeesPage() {
       {/* Fee History Modal */}
       {historyStudent && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-          <div className="w-full max-w-2xl rounded-[2rem] border border-slate-200 bg-white shadow-xl">
+          <div className="w-full max-w-2xl panel-surface">
             <div className="flex items-center justify-between border-b border-slate-100 px-6 py-5">
               <div>
                 <h2 className="font-heading text-xl font-semibold text-slate-950">Fee History</h2>
@@ -482,11 +515,11 @@ export default function FeesPage() {
                       <tr key={fee.id}>
                         <td className="py-2 pr-4 font-medium text-slate-800">{fee.fee_type}</td>
                         <td className="py-2 pr-4 text-slate-700">NPR {Number(fee.amount).toLocaleString()}</td>
-                        <td className="py-2 pr-4 text-slate-500">{fee.due_date ?? '—'}</td>
+                        <td className="py-2 pr-4 text-slate-500">{fee.due_date ? formatSchoolDate(fee.due_date, school?.date_format ?? 'ad') : '—'}</td>
                         <td className="py-2 pr-4">
                           <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${ fee.status === 'paid' ? 'bg-emerald-50 text-emerald-700' : fee.status === 'partial' ? 'bg-amber-50 text-amber-700' : 'bg-rose-50 text-rose-700'}`}>{fee.status}</span>
                         </td>
-                        <td className="py-2 text-slate-500">{fee.paid_date ?? '—'}</td>
+                        <td className="py-2 text-slate-500">{fee.paid_date ? formatSchoolDate(fee.paid_date, school?.date_format ?? 'ad') : '—'}</td>
                       </tr>
                     ))}
                   </tbody>

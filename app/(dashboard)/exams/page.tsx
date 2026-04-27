@@ -8,6 +8,8 @@ import { toast } from 'sonner';
 import { useAuth } from '@/hooks/useAuth';
 import { createClient } from '@/lib/supabase/client';
 import { normalizeGradeOptions } from '@/lib/grade-options';
+import { formatSchoolDate } from '@/lib/school/date';
+import { getCurrentAcademicYearLabel } from '@/lib/school/date';
 import { examFormSchema, type ExamFormValues } from '@/lib/validations/academic';
 import type { Database } from '@/types/database.types';
 
@@ -26,6 +28,7 @@ const defaultValues: ExamFormValues = {
 
 export default function ExamsPage() {
   const { school } = useAuth();
+  const dateFormat = school?.date_format ?? 'ad';
   const [exams, setExams] = useState<ExamRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -37,6 +40,7 @@ export default function ExamsPage() {
     resolver: zodResolver(examFormSchema),
     defaultValues
   });
+  const currentAcademicYear = getCurrentAcademicYearLabel(school?.date_format ?? 'ad');
 
   const fetchExams = useCallback(async () => {
     if (!school?.id) {
@@ -116,7 +120,7 @@ export default function ExamsPage() {
     setSaving(false);
     setOpen(false);
     setEditing(null);
-    reset(defaultValues);
+    reset({ ...defaultValues, academicYear: currentAcademicYear });
     void fetchExams();
   });
 
@@ -165,7 +169,7 @@ export default function ExamsPage() {
 
   return (
     <div className="space-y-6">
-      <section className="rounded-[2rem] border border-slate-200 bg-white p-6 shadow-soft lg:p-8">
+      <section className="panel-surface bg-gradient-to-br from-white via-amber-50 to-white p-6 lg:p-8">
         <div className="flex items-start justify-between gap-4">
           <div>
             <div className="inline-flex items-center gap-2 rounded-full bg-brand-50 px-4 py-2 text-sm font-semibold text-brand-700">
@@ -175,13 +179,13 @@ export default function ExamsPage() {
             <h1 className="mt-4 font-heading text-4xl font-semibold text-slate-950">Examination Management</h1>
             <p className="mt-3 text-slate-600">Define exam sessions by grade and academic year.</p>
           </div>
-          <button type="button" onClick={() => { setEditing(null); reset(defaultValues); setOpen(true); }} className="inline-flex items-center gap-2 rounded-full bg-brand-600 px-5 py-2.5 text-sm font-semibold text-white shadow-soft">
+          <button type="button" onClick={() => { setEditing(null); reset({ ...defaultValues, academicYear: currentAcademicYear }); setOpen(true); }} className="inline-flex items-center gap-2 rounded-full bg-brand-600 px-5 py-2.5 text-sm font-semibold text-white shadow-soft">
             <Plus className="h-4 w-4" /> Add Exam
           </button>
         </div>
       </section>
 
-      <section className="overflow-hidden rounded-[2rem] border border-slate-200 bg-white shadow-soft">
+      <section className="panel-surface overflow-hidden">
         <div className="overflow-x-auto">
           <table className="min-w-full divide-y divide-slate-200">
             <thead className="bg-slate-50">
@@ -204,8 +208,8 @@ export default function ExamsPage() {
                   <tr key={row.id}>
                     <td className="px-5 py-4 font-semibold text-slate-900">{row.name}</td>
                     <td className="px-5 py-4 text-sm text-slate-600">{row.grade ?? '-'}</td>
-                    <td className="px-5 py-4 text-sm text-slate-600">{row.start_date ?? '-'}</td>
-                    <td className="px-5 py-4 text-sm text-slate-600">{row.end_date ?? '-'}</td>
+                    <td className="px-5 py-4 text-sm text-slate-600">{row.start_date ? formatSchoolDate(row.start_date, dateFormat) : '-'}</td>
+                    <td className="px-5 py-4 text-sm text-slate-600">{row.end_date ? formatSchoolDate(row.end_date, dateFormat) : '-'}</td>
                     <td className="px-5 py-4 text-sm text-slate-600">{row.academic_year}</td>
                     <td className="px-5 py-4">
                       <div className="flex justify-end gap-2">
@@ -223,7 +227,7 @@ export default function ExamsPage() {
 
       {open ? (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
-          <div className="w-full max-w-2xl rounded-[2rem] border border-slate-200 bg-white p-6 shadow-soft lg:p-8">
+          <div className="w-full max-w-2xl panel-surface p-6 lg:p-8">
             <h2 className="font-heading text-2xl font-semibold text-slate-950">{editing ? 'Edit Exam' : 'Create Exam'}</h2>
 
             <form className="mt-6 grid gap-4" onSubmit={(event) => void onSubmit(event)}>
@@ -269,7 +273,7 @@ export default function ExamsPage() {
               </div>
 
               <div className="mt-2 flex items-center justify-end gap-3">
-                <button type="button" onClick={() => { setOpen(false); setEditing(null); reset(defaultValues); }} className="rounded-full border border-slate-200 px-5 py-2.5 text-sm font-semibold text-slate-700">
+                <button type="button" onClick={() => { setOpen(false); setEditing(null); reset({ ...defaultValues, academicYear: currentAcademicYear }); }} className="rounded-full border border-slate-200 px-5 py-2.5 text-sm font-semibold text-slate-700">
                   Cancel
                 </button>
                 <button type="submit" disabled={saving} className="inline-flex items-center gap-2 rounded-full bg-brand-600 px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-70">

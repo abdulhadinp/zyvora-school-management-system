@@ -31,6 +31,7 @@ import {
 import { toast } from 'sonner';
 import { useAuth } from '@/hooks/useAuth';
 import { createClient } from '@/lib/supabase/client';
+import { formatSchoolDate } from '@/lib/school/date';
 import type {
   DashboardInsightsPayload,
   FeeStatusPoint,
@@ -148,7 +149,7 @@ export default function DashboardHomePage() {
 
   if (loading) {
     return (
-      <div className="rounded-[2rem] border border-slate-200 bg-white p-10 text-center shadow-soft">
+      <div className="panel-surface p-10 text-center">
         <p className="text-sm font-medium text-slate-500">Loading live school insights...</p>
       </div>
     );
@@ -160,7 +161,7 @@ export default function DashboardHomePage() {
 
   return (
     <div className="space-y-6">
-      <section className="rounded-[2rem] border border-slate-200 bg-white p-6 shadow-soft lg:p-8">
+      <section className="panel-surface bg-gradient-to-br from-white via-sky-50 to-emerald-50 p-6 lg:p-8">
         <div className="grid gap-8 lg:grid-cols-[1.15fr_0.85fr] lg:items-center">
           <div>
             <div className="inline-flex items-center gap-2 rounded-full bg-brand-50 px-4 py-2 text-sm font-semibold text-brand-700">
@@ -230,7 +231,7 @@ export default function DashboardHomePage() {
       </section>
 
       <section className="grid gap-6 xl:grid-cols-[1.05fr_0.95fr]">
-        <div className="rounded-[2rem] border border-slate-200 bg-white p-6 shadow-soft">
+        <div className="panel-surface p-6">
           <div className="flex items-center justify-between gap-4">
             <div>
               <p className="text-sm font-semibold uppercase tracking-[0.2em] text-slate-500">Attendance trend</p>
@@ -271,7 +272,7 @@ export default function DashboardHomePage() {
           </div>
         </div>
 
-        <div className="rounded-[2rem] border border-slate-200 bg-white p-6 shadow-soft">
+        <div className="panel-surface p-6">
           <div className="flex items-center justify-between gap-4">
             <div>
               <p className="text-sm font-semibold uppercase tracking-[0.2em] text-slate-500">Fee standing</p>
@@ -312,7 +313,7 @@ export default function DashboardHomePage() {
       </section>
 
       <section className="grid gap-6 xl:grid-cols-[1.05fr_0.95fr]">
-        <div className="rounded-[2rem] border border-slate-200 bg-white p-6 shadow-soft">
+        <div className="panel-surface p-6">
           <div className="flex items-center justify-between gap-4">
             <div>
               <p className="text-sm font-semibold uppercase tracking-[0.2em] text-slate-500">Interventions</p>
@@ -355,7 +356,7 @@ export default function DashboardHomePage() {
           </div>
         </div>
 
-        <div className="rounded-[2rem] border border-slate-200 bg-white p-6 shadow-soft">
+        <div className="panel-surface p-6">
           <div className="flex items-center justify-between gap-4">
             <div>
               <p className="text-sm font-semibold uppercase tracking-[0.2em] text-slate-500">Staff load</p>
@@ -397,7 +398,7 @@ export default function DashboardHomePage() {
       </section>
 
       <section className="grid gap-6 lg:grid-cols-[1.05fr_0.95fr]">
-        <div className="rounded-[2rem] border border-slate-200 bg-white p-6 shadow-soft">
+        <div className="panel-surface p-6">
           <div className="flex items-center justify-between gap-4">
             <div>
               <p className="text-sm font-semibold uppercase tracking-[0.2em] text-slate-500">Class snapshots</p>
@@ -490,7 +491,7 @@ export default function DashboardHomePage() {
                       <div>
                         <p className="font-semibold text-slate-900">{notice.title}</p>
                         <p className="text-sm text-slate-500">
-                          {notice.target_role} · {new Date(notice.created_at).toLocaleDateString()}
+                          {notice.target_role} · {formatSchoolDate(notice.created_at, school?.date_format ?? 'ad')}
                         </p>
                       </div>
                       {notice.is_pinned ? (
@@ -506,7 +507,7 @@ export default function DashboardHomePage() {
       </section>
 
       <section className="grid gap-6 xl:grid-cols-[0.95fr_1.05fr]">
-        <div className="rounded-[2rem] border border-slate-200 bg-white p-6 shadow-soft">
+        <div className="panel-surface p-6">
           <div className="flex items-center justify-between gap-4">
             <div>
               <p className="text-sm font-semibold uppercase tracking-[0.2em] text-slate-500">Risk mix</p>
@@ -544,7 +545,7 @@ export default function DashboardHomePage() {
           </div>
         </div>
 
-        <div className="rounded-[2rem] border border-slate-200 bg-white p-6 shadow-soft">
+        <div className="panel-surface p-6">
           <div className="flex items-center justify-between gap-4">
             <div>
               <p className="text-sm font-semibold uppercase tracking-[0.2em] text-slate-500">Grade distribution</p>

@@ -15,7 +15,9 @@ import {
   UserRound
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { useAuth } from '@/hooks/useAuth';
 import { createClient } from '@/lib/supabase/client';
+import { formatSchoolDate } from '@/lib/school/date';
 import type { Database } from '@/types/database.types';
 
 const supabase = createClient();
@@ -30,8 +32,10 @@ type ResultRow = Database['public']['Tables']['results']['Row'] & {
 };
 
 export default function StudentDetailPage() {
+  const { school } = useAuth();
   const params = useParams<{ id: string }>();
   const studentId = params.id;
+  const dateFormat = school?.date_format ?? 'ad';
 
   const [student, setStudent] = useState<StudentRow | null>(null);
   const [parent, setParent] = useState<ParentRow | null>(null);
@@ -113,7 +117,7 @@ export default function StudentDetailPage() {
 
   if (isLoading) {
     return (
-      <div className="rounded-[2rem] border border-slate-200 bg-white p-10 text-center shadow-soft">
+      <div className="panel-surface p-10 text-center">
         <div className="inline-flex items-center gap-2 text-sm font-medium text-slate-600">
           <Loader2 className="h-4 w-4 animate-spin" />
           Loading student details...
@@ -124,7 +128,7 @@ export default function StudentDetailPage() {
 
   if (!student) {
     return (
-      <div className="rounded-[2rem] border border-slate-200 bg-white p-10 shadow-soft">
+      <div className="panel-surface p-10">
         <p className="text-sm text-slate-600">Student not found.</p>
         <Link href="/students" className="mt-4 inline-flex items-center gap-2 text-sm font-semibold text-brand-600">
           <ArrowLeft className="h-4 w-4" />
@@ -136,7 +140,7 @@ export default function StudentDetailPage() {
 
   return (
     <div className="space-y-6">
-      <section className="rounded-[2rem] border border-slate-200 bg-white p-6 shadow-soft lg:p-8">
+      <section className="panel-surface bg-gradient-to-br from-white via-sky-50 to-emerald-50 p-6 lg:p-8">
         <Link href="/students" className="inline-flex items-center gap-2 text-sm font-semibold text-brand-600 transition hover:text-brand-700">
           <ArrowLeft className="h-4 w-4" />
           Back to students
@@ -157,7 +161,7 @@ export default function StudentDetailPage() {
               {student.gender ? <Pill>{student.gender}</Pill> : null}
               {student.blood_group ? <Pill>Blood group: {student.blood_group}</Pill> : null}
               {student.transport_route ? <Pill>Transport: {student.transport_route}</Pill> : null}
-              {student.admission_date ? <Pill>Admitted: {student.admission_date}</Pill> : null}
+              {student.admission_date ? <Pill>Admitted: {formatSchoolDate(student.admission_date, dateFormat)}</Pill> : null}
             </div>
           </div>
 
@@ -183,8 +187,8 @@ export default function StudentDetailPage() {
 
         <InfoPanel title="Profile Details">
           <div className="space-y-3 text-sm text-slate-700">
-            <InfoRow icon={CalendarDays} label="Date of birth" value={student.dob ?? '-'} />
-            <InfoRow icon={CalendarDays} label="Admission date" value={student.admission_date ?? '-'} />
+            <InfoRow icon={CalendarDays} label="Date of birth" value={student.dob ? formatSchoolDate(student.dob, dateFormat) : '-'} />
+            <InfoRow icon={CalendarDays} label="Admission date" value={student.admission_date ? formatSchoolDate(student.admission_date, dateFormat) : '-'} />
             <InfoRow icon={MapPin} label="Address" value={student.address ?? '-'} />
             <InfoRow icon={ShieldCheck} label="Medical notes" value={student.medical_notes ?? '-'} />
           </div>
@@ -211,7 +215,7 @@ export default function StudentDetailPage() {
               <tbody className="divide-y divide-slate-100">
                 {attendance.slice(0, 12).map((record) => (
                   <tr key={record.id}>
-                    <td className="py-2 text-sm text-slate-700">{record.date}</td>
+                    <td className="py-2 text-sm text-slate-700">{formatSchoolDate(record.date, dateFormat)}</td>
                     <td className="py-2 text-sm">
                       <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700">{record.status}</span>
                     </td>
@@ -280,7 +284,7 @@ export default function StudentDetailPage() {
                 <tr key={fee.id}>
                   <td className="py-2 text-sm text-slate-700">{fee.fee_type}</td>
                   <td className="py-2 text-sm text-slate-700">NPR {Number(fee.amount).toFixed(0)}</td>
-                  <td className="py-2 text-sm text-slate-700">{fee.due_date ?? '-'}</td>
+                  <td className="py-2 text-sm text-slate-700">{fee.due_date ? formatSchoolDate(fee.due_date, dateFormat) : '-'}</td>
                   <td className="py-2 text-sm text-slate-700">{fee.status}</td>
                 </tr>
               ))}
@@ -311,7 +315,7 @@ function SummaryCard({
   icon: typeof UserRound;
 }) {
   return (
-    <div className="rounded-[1.5rem] border border-slate-200 bg-slate-50 p-5">
+    <div className="rounded-[1.5rem] border border-slate-200/70 bg-white/80 p-5 backdrop-blur">
       <div className="flex items-start justify-between gap-4">
         <div>
           <p className="text-sm font-semibold uppercase tracking-[0.18em] text-slate-500">{title}</p>
@@ -328,7 +332,7 @@ function SummaryCard({
 
 function InfoPanel({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <div className="rounded-[1.75rem] border border-slate-200 bg-white p-5 shadow-soft">
+    <div className="panel-surface p-5">
       <p className="text-sm font-semibold uppercase tracking-[0.18em] text-slate-500">{title}</p>
       <div className="mt-4">{children}</div>
     </div>

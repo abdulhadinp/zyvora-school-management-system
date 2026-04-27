@@ -33,6 +33,34 @@ export async function GET(request: Request) {
     const { admin, schoolId } = guard;
     const url = new URL(request.url);
     const resource = resourceSchema.safeParse(url.searchParams.get('resource'));
+    const pageRaw = Number.parseInt(url.searchParams.get('page') ?? '1', 10);
+    const pageSizeRaw = Number.parseInt(url.searchParams.get('pageSize') ?? '0', 10);
+    const page = Number.isFinite(pageRaw) && pageRaw > 0 ? pageRaw : 1;
+    const pageSize = Number.isFinite(pageSizeRaw) && pageSizeRaw > 0 ? Math.min(pageSizeRaw, 200) : 0;
+
+    const withPagination = <T,>(rows: T[]) => {
+      if (!pageSize) {
+        return { rows };
+      }
+
+      const totalItems = rows.length;
+      const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+      const safePage = Math.min(page, totalPages);
+      const start = (safePage - 1) * pageSize;
+      const end = start + pageSize;
+
+      return {
+        rows: rows.slice(start, end),
+        pagination: {
+          page: safePage,
+          pageSize,
+          totalItems,
+          totalPages,
+          hasNextPage: safePage < totalPages,
+          hasPreviousPage: safePage > 1
+        }
+      };
+    };
 
     if (!resource.success) {
       return NextResponse.json({ error: 'Invalid resource' }, { status: 400 });
@@ -59,7 +87,7 @@ export async function GET(request: Request) {
         return NextResponse.json({ error: error.message }, { status: 400 });
       }
 
-      return NextResponse.json({ rows: data ?? [] });
+      return NextResponse.json(withPagination(data ?? []));
     }
     case 'student-detail': {
       const studentId = url.searchParams.get('studentId');
@@ -201,7 +229,7 @@ export async function GET(request: Request) {
         return NextResponse.json({ error: error.message }, { status: 400 });
       }
 
-      return NextResponse.json({ rows: data ?? [] });
+      return NextResponse.json(withPagination(data ?? []));
     }
     case 'classes': {
       const { data, error } = await admin

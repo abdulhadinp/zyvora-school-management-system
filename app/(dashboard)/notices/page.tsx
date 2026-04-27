@@ -7,6 +7,7 @@ import { Loader2, Megaphone, Pencil, Pin, Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '@/hooks/useAuth';
 import { createClient } from '@/lib/supabase/client';
+import { formatSchoolDateTime } from '@/lib/school/date';
 import { noticeFormSchema, type NoticeFormValues } from '@/lib/validations/academic';
 import type { Database } from '@/types/database.types';
 
@@ -160,7 +161,7 @@ export default function NoticesPage() {
 
   return (
     <div className="space-y-6">
-      <section className="rounded-[2rem] border border-slate-200 bg-white p-6 shadow-soft lg:p-8">
+      <section className="panel-surface bg-gradient-to-br from-white via-sky-50 to-amber-50 p-6 lg:p-8">
         <div className="flex items-start justify-between gap-4">
           <div>
             <div className="inline-flex items-center gap-2 rounded-full bg-brand-50 px-4 py-2 text-sm font-semibold text-brand-700"><Megaphone className="h-4 w-4" />Notices</div>
@@ -173,19 +174,21 @@ export default function NoticesPage() {
 
       <section className="grid gap-4">
         {loading ? (
-          <div className="rounded-[2rem] border border-slate-200 bg-white p-10 text-center text-sm text-slate-500 shadow-soft"><span className="inline-flex items-center gap-2"><Loader2 className="h-4 w-4 animate-spin" />Loading notices...</span></div>
+          <div className="panel-surface p-10 text-center text-sm text-slate-500"><span className="inline-flex items-center gap-2"><Loader2 className="h-4 w-4 animate-spin" />Loading notices...</span></div>
         ) : rows.length === 0 ? (
-          <div className="rounded-[2rem] border border-slate-200 bg-white p-10 text-center text-sm text-slate-500 shadow-soft">No notices found.</div>
+          <div className="panel-surface p-10 text-center text-sm text-slate-500">No notices found.</div>
         ) : (
           rows.map((row) => (
-            <article key={row.id} className="rounded-[2rem] border border-slate-200 bg-white p-6 shadow-soft">
+            <article key={row.id} className="panel-surface p-6">
               <div className="flex items-start justify-between gap-4">
                 <div>
                   <div className="flex items-center gap-2">
                     <h2 className="font-heading text-2xl font-semibold text-slate-950">{row.title}</h2>
                     {row.is_pinned ? <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-700"><Pin className="h-3.5 w-3.5" />Pinned</span> : null}
                   </div>
-                  <p className="mt-2 text-sm text-slate-500">Target: {row.target_role} • {new Date(row.created_at).toLocaleString()}</p>
+                  <p className="mt-2 text-sm text-slate-500">
+                    Target: {row.target_role} • {formatSchoolDateTime(row.created_at, school?.date_format ?? 'ad')}
+                  </p>
                 </div>
                 <div className="flex items-center gap-2">
                   <button type="button" onClick={() => editRow(row)} className="inline-flex items-center gap-1 rounded-full border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700"><Pencil className="h-3.5 w-3.5" /> Edit</button>
@@ -200,7 +203,7 @@ export default function NoticesPage() {
 
       {open ? (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
-          <div className="w-full max-w-3xl rounded-[2rem] border border-slate-200 bg-white p-6 shadow-soft lg:p-8">
+          <div className="w-full max-w-3xl panel-surface p-6 lg:p-8">
             <h2 className="font-heading text-2xl font-semibold text-slate-950">{editing ? 'Edit Notice' : 'Create Notice'}</h2>
             <form className="mt-6 grid gap-4" onSubmit={(event) => void onSubmit(event)}>
               <label className="space-y-2 text-sm font-semibold text-slate-700">Title<input {...register('title')} className="w-full rounded-2xl border border-slate-200 px-4 py-3 text-sm text-slate-700" />{errors.title ? <span className="text-xs text-rose-600">{errors.title.message}</span> : null}</label>

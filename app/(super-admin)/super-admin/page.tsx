@@ -6,6 +6,7 @@ import { Building2, CheckCircle2, Clock3, Loader2, ShieldCheck, XCircle } from '
 import { toast } from 'sonner';
 import { createClient } from '@/lib/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
+import { formatSchoolDate } from '@/lib/school/date';
 import type { Database } from '@/types/database.types';
 
 type SchoolRow = Database['public']['Tables']['schools']['Row'];
@@ -181,7 +182,7 @@ export default function SuperAdminPage() {
                           <p className="text-xs text-slate-500">{school.district ?? 'District N/A'} • {school.province ?? 'Province N/A'}</p>
                         </td>
                         <td className="px-5 py-4 text-sm text-slate-600">{school.type}</td>
-                        <td className="px-5 py-4 text-sm text-slate-600">{new Date(school.created_at).toLocaleDateString()}</td>
+                        <td className="px-5 py-4 text-sm text-slate-600">{formatSchoolDate(school.created_at, 'ad')}</td>
                         <td className="px-5 py-4 text-sm text-slate-600">
                           <span className={`rounded-full px-3 py-1 text-xs font-semibold ${statusPill(school.status)}`}>{school.status}</span>
                         </td>

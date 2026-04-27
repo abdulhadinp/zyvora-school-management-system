@@ -7,8 +7,10 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { AlertTriangle, BookOpenCheck, CalendarRange, Loader2, Pencil, Plus, Trash2, WandSparkles } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '@/hooks/useAuth';
+import { fetchJsonWithCache } from '@/lib/school/client-cache';
 import { createClient } from '@/lib/supabase/client';
 import { normalizeGradeOptions } from '@/lib/grade-options';
+import { getCurrentAcademicYearLabel, isAcademicYearForFormat } from '@/lib/school/date';
 import { classFormSchema, type ClassFormValues } from '@/lib/validations/academic';
 import type { Database } from '@/types/database.types';
 
@@ -41,11 +43,13 @@ export default function ClassesPage() {
   const [rollingOver, setRollingOver] = useState(false);
   const [sourceAcademicYear, setSourceAcademicYear] = useState('');
   const [targetAcademicYear, setTargetAcademicYear] = useState('');
+  const [assignedTeacherIds, setAssignedTeacherIds] = useState<string[]>([]);
 
   const { register, handleSubmit, reset, formState: { errors } } = useForm<ClassFormValues>({
     resolver: zodResolver(classFormSchema),
     defaultValues
   });
+  const currentAcademicYear = getCurrentAcademicYearLabel(school?.date_format ?? 'ad');
 
   const teacherOptions = useMemo(
     () => teachers.filter((teacher) => Boolean(teacher.user_id)).map((teacher) => ({ label: teacher.full_name, value: teacher.user_id as string })),
@@ -64,33 +68,91 @@ export default function ClassesPage() {
     setLoading(true);
     const { data: sessionData } = await supabase.auth.getSession();
     const accessToken = sessionData.session?.access_token ?? '';
-    const [classesResponse, teachersResponse, studentsResponse] = await Promise.all([
-      fetch('/api/school/records?resource=classes', { method: 'GET', headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined, cache: 'no-store' }),
-      fetch('/api/school/records?resource=teachers', { method: 'GET', headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined, cache: 'no-store' }),
-      fetch('/api/school/records?resource=students', { method: 'GET', headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined, cache: 'no-store' })
-    ]);
+    try {
+      const headers = accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined;
+      const [classesPayload, teachersPayload, studentsPayload] = await Promise.all([
+        fetchJsonWithCache<{ rows?: ClassRow[] }>('/api/school/records?resource=classes', { method: 'GET', headers }, 20_000),
+        fetchJsonWithCache<{ rows?: TeacherRow[] }>('/api/school/records?resource=teachers', { method: 'GET', headers }, 20_000),
+        fetchJsonWithCache<{ rows?: StudentRow[] }>('/api/school/records?resource=students', { method: 'GET', headers }, 20_000)
+      ]);
 
-    const classesPayload = (await classesResponse.json()) as { rows?: ClassRow[]; error?: string };
-    const teachersPayload = (await teachersResponse.json()) as { rows?: TeacherRow[]; error?: string };
-    const studentsPayload = (await studentsResponse.json()) as { rows?: StudentRow[]; error?: string };
-
-    if (!classesResponse.ok) {
-      toast.error(classesPayload.error ?? 'Unable to load classes.');
+      setClasses(classesPayload.rows ?? []);
+      setTeachers(teachersPayload.rows ?? []);
+      setStudents(studentsPayload.rows ?? []);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Unable to load class data.');
+      setClasses([]);
+      setTeachers([]);
+      setStudents([]);
     }
 
-    if (!teachersResponse.ok) {
-      toast.error(teachersPayload.error ?? 'Unable to load teachers.');
-    }
-
-    if (!studentsResponse.ok) {
-      toast.error(studentsPayload.error ?? 'Unable to load students.');
-    }
-
-    setClasses(classesPayload.rows ?? []);
-    setTeachers(teachersPayload.rows ?? []);
-    setStudents(studentsPayload.rows ?? []);
     setLoading(false);
   }, [school?.id]);
+
+  const buildClassLabel = useCallback((grade: string, section: string | null | undefined) => {
+    return `${grade}${section ? `-${section}` : ''}`;
+  }, []);
+
+  const syncTeacherAssignments = useCallback(
+    async (
+      nextClassLabel: string,
+      selectedTeacherUserIds: string[],
+      previousClassLabel?: string
+    ) => {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const accessToken = sessionData.session?.access_token ?? '';
+
+      const selectedSet = new Set(selectedTeacherUserIds.filter(Boolean));
+      const relevantTeachers = teachers.filter((teacher) => Boolean(teacher.user_id));
+
+      const updates = relevantTeachers
+        .map((teacher) => {
+          const userId = teacher.user_id as string;
+          const current = teacher.classes_assigned ?? [];
+          const trimmed = current.filter(Boolean);
+          const withoutOld = trimmed.filter(
+            (label) => label !== nextClassLabel && (!previousClassLabel || label !== previousClassLabel)
+          );
+          const shouldInclude = selectedSet.has(userId);
+          const next = shouldInclude ? [...withoutOld, nextClassLabel] : withoutOld;
+
+          if (next.join('|') === trimmed.join('|')) {
+            return null;
+          }
+
+          return { teacherId: teacher.id, classesAssigned: next };
+        })
+        .filter((update): update is { teacherId: string; classesAssigned: string[] } => Boolean(update));
+
+      if (!updates.length) {
+        return;
+      }
+
+      await Promise.all(
+        updates.map(async (update) => {
+          const response = await fetch('/api/school/mutations', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {})
+            },
+            body: JSON.stringify({
+              table: 'teachers',
+              operation: 'update',
+              recordId: update.teacherId,
+              record: { classes_assigned: update.classesAssigned }
+            })
+          });
+
+          const payload = (await response.json()) as { error?: string };
+          if (!response.ok) {
+            throw new Error(payload.error ?? 'Failed to sync teacher assignments.');
+          }
+        })
+      );
+    },
+    [teachers]
+  );
 
   useEffect(() => {
     void fetchData();
@@ -111,11 +173,11 @@ export default function ClassesPage() {
   }, [students]);
 
   const academicYears = useMemo(() => {
-    const values = Array.from(new Set(classes.map((row) => row.academic_year))).sort((a, b) =>
+    const values = Array.from(new Set(classes.map((row) => row.academic_year).filter((year) => isAcademicYearForFormat(year, school?.date_format ?? 'ad')))).sort((a, b) =>
       b.localeCompare(a, undefined, { sensitivity: 'base' })
     );
     return values;
-  }, [classes]);
+  }, [classes, school?.date_format]);
 
   useEffect(() => {
     if (academicYears.length === 0) {
@@ -213,6 +275,37 @@ export default function ClassesPage() {
       warning_threshold_percent: values.warningThresholdPercent
     };
 
+    const previousClasses = classes;
+    const tempId = editing ? editing.id : `optimistic-${Date.now()}`;
+    const optimisticClass: ClassRow = editing
+      ? {
+          ...editing,
+          grade: values.grade,
+          section: values.section?.trim() || null,
+          academic_year: values.academicYear,
+          class_teacher_id: values.classTeacherId?.trim() || null,
+          class_capacity: values.classCapacity,
+          warning_threshold_percent: values.warningThresholdPercent
+        }
+      : {
+          id: tempId,
+          school_id: school.id,
+          grade: values.grade,
+          section: values.section?.trim() || null,
+          academic_year: values.academicYear,
+          class_teacher_id: values.classTeacherId?.trim() || null,
+          class_capacity: values.classCapacity,
+          warning_threshold_percent: values.warningThresholdPercent,
+          created_at: new Date().toISOString()
+        };
+
+    setClasses((current) => {
+      if (editing) {
+        return current.map((row) => (row.id === editing.id ? optimisticClass : row));
+      }
+      return [optimisticClass, ...current];
+    });
+
     const { data: sessionData } = await supabase.auth.getSession();
     const accessToken = sessionData.session?.access_token ?? '';
     const response = await fetch('/api/school/mutations', {
@@ -229,12 +322,27 @@ export default function ClassesPage() {
       })
     });
 
-    const payloadResponse = (await response.json()) as { error?: string };
+    const payloadResponse = (await response.json()) as { error?: string; insertedId?: string | null };
 
     if (!response.ok) {
+      setClasses(previousClasses);
       toast.error(payloadResponse.error ?? 'Unable to save class.');
       setSaving(false);
       return;
+    }
+
+    if (!editing && payloadResponse.insertedId) {
+      setClasses((current) => current.map((row) => (row.id === tempId ? { ...row, id: payloadResponse.insertedId as string } : row)));
+    }
+
+    const nextClassLabel = buildClassLabel(values.grade, values.section || null);
+    const previousClassLabel = editing ? buildClassLabel(editing.grade, editing.section) : undefined;
+    const selectedTeachers = Array.from(new Set([...(assignedTeacherIds ?? []), values.classTeacherId || ''].filter(Boolean)));
+
+    try {
+      await syncTeacherAssignments(nextClassLabel, selectedTeachers, previousClassLabel);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Class saved, but teacher assignment sync failed.');
     }
 
     toast.success(editing ? 'Class updated.' : 'Class created.');
@@ -242,7 +350,8 @@ export default function ClassesPage() {
     setSaving(false);
     setOpen(false);
     setEditing(null);
-    reset(defaultValues);
+    setAssignedTeacherIds([]);
+    reset({ ...defaultValues, academicYear: currentAcademicYear });
     void fetchData();
   });
 
@@ -256,6 +365,12 @@ export default function ClassesPage() {
       classCapacity: row.class_capacity,
       warningThresholdPercent: row.warning_threshold_percent
     });
+
+    const currentClassLabel = buildClassLabel(row.grade, row.section);
+    const linkedTeacherIds = teachers
+      .filter((teacher) => Boolean(teacher.user_id) && (teacher.classes_assigned ?? []).includes(currentClassLabel))
+      .map((teacher) => teacher.user_id as string);
+    setAssignedTeacherIds(linkedTeacherIds);
     setOpen(true);
   };
 
@@ -292,7 +407,7 @@ export default function ClassesPage() {
 
   return (
     <div className="space-y-6">
-      <section className="rounded-[2rem] border border-slate-200 bg-white p-6 shadow-soft lg:p-8">
+      <section className="panel-surface bg-gradient-to-br from-white via-sky-50 to-emerald-50 p-6 lg:p-8">
         <div className="flex items-start justify-between gap-4">
           <div>
             <div className="inline-flex items-center gap-2 rounded-full bg-brand-50 px-4 py-2 text-sm font-semibold text-brand-700">
@@ -311,14 +426,18 @@ export default function ClassesPage() {
               <WandSparkles className="h-4 w-4" />
               Year Rollover Wizard
             </button>
-            <button type="button" onClick={() => { setEditing(null); reset(defaultValues); setOpen(true); }} className="inline-flex items-center gap-2 rounded-full bg-brand-600 px-5 py-2.5 text-sm font-semibold text-white shadow-soft">
+            <button
+              type="button"
+              onClick={() => { setEditing(null); setAssignedTeacherIds([]); reset({ ...defaultValues, academicYear: currentAcademicYear }); setOpen(true); }}
+              className="inline-flex items-center gap-2 rounded-full bg-brand-600 px-5 py-2.5 text-sm font-semibold text-white shadow-soft"
+            >
               <Plus className="h-4 w-4" /> Add Class
             </button>
           </div>
         </div>
       </section>
 
-      <section className="overflow-hidden rounded-[2rem] border border-slate-200 bg-white shadow-soft">
+      <section className="panel-surface overflow-hidden">
         <div className="overflow-x-auto">
           <table className="min-w-full divide-y divide-slate-200">
             <thead className="bg-slate-50">
@@ -326,7 +445,7 @@ export default function ClassesPage() {
                 <th className="px-5 py-4 text-left text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">Grade</th>
                 <th className="px-5 py-4 text-left text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">Section</th>
                 <th className="px-5 py-4 text-left text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">Academic Year</th>
-                <th className="px-5 py-4 text-left text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">Class Teacher ID</th>
+                <th className="px-5 py-4 text-left text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">Teachers</th>
                 <th className="px-5 py-4 text-left text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">Capacity</th>
                 <th className="px-5 py-4 text-right text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">Actions</th>
               </tr>
@@ -346,7 +465,30 @@ export default function ClassesPage() {
                     </td>
                     <td className="px-5 py-4 text-sm text-slate-600">{row.section ?? '-'}</td>
                     <td className="px-5 py-4 text-sm text-slate-600">{row.academic_year}</td>
-                    <td className="px-5 py-4 text-xs text-slate-500">{row.class_teacher_id ?? '-'}</td>
+                    <td className="px-5 py-4 text-xs text-slate-500">
+                      {(() => {
+                        const label = buildClassLabel(row.grade, row.section);
+                        const assigned = teachers
+                          .filter((teacher) => (teacher.classes_assigned ?? []).includes(label))
+                          .map((teacher) => teacher.full_name)
+                          .filter(Boolean);
+
+                        if (!assigned.length) {
+                          return '-';
+                        }
+
+                        return (
+                          <div className="flex flex-wrap gap-1.5">
+                            {assigned.slice(0, 3).map((name) => (
+                              <span key={name} className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700">
+                                {name}
+                              </span>
+                            ))}
+                            {assigned.length > 3 ? <span className="text-[11px] text-slate-500">+{assigned.length - 3} more</span> : null}
+                          </div>
+                        );
+                      })()}
+                    </td>
                     <td className="px-5 py-4 text-sm text-slate-600">
                       {(() => {
                         const count = studentCountByClassId.get(row.id) ?? 0;
@@ -389,7 +531,7 @@ export default function ClassesPage() {
 
       {open ? (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
-          <div className="w-full max-w-2xl rounded-[2rem] border border-slate-200 bg-white p-6 shadow-soft lg:p-8">
+          <div className="w-full max-w-2xl panel-surface p-6 lg:p-8">
             <h2 className="font-heading text-3xl font-semibold text-slate-950">{editing ? 'Edit Class' : 'Add Class'}</h2>
             <form onSubmit={onSubmit} className="mt-6 grid gap-4 md:grid-cols-2">
               <Field label="Grade" error={errors.grade?.message}>
@@ -412,6 +554,19 @@ export default function ClassesPage() {
                   ))}
                 </select>
               </Field>
+              <Field label="Subject Teachers (multiple)">
+                <select
+                  multiple
+                  value={assignedTeacherIds}
+                  onChange={(event) => setAssignedTeacherIds(Array.from(event.target.selectedOptions).map((option) => option.value))}
+                  className="input-base min-h-36"
+                >
+                  {teacherOptions.map((option) => (
+                    <option key={option.value} value={option.value}>{option.label}</option>
+                  ))}
+                </select>
+                <p className="mt-2 text-xs text-slate-500">Hold Cmd/Ctrl to select multiple teachers for the same class.</p>
+              </Field>
               <Field label="Class Capacity" error={errors.classCapacity?.message}>
                 <input type="number" min={1} max={200} className="input-base" {...register('classCapacity', { valueAsNumber: true })} />
               </Field>
@@ -419,7 +574,7 @@ export default function ClassesPage() {
                 <input type="number" min={50} max={100} className="input-base" {...register('warningThresholdPercent', { valueAsNumber: true })} />
               </Field>
               <div className="md:col-span-2 flex items-center justify-end gap-3">
-                <button type="button" onClick={() => setOpen(false)} className="rounded-full border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700">Cancel</button>
+                <button type="button" onClick={() => { setOpen(false); setEditing(null); setAssignedTeacherIds([]); reset({ ...defaultValues, academicYear: currentAcademicYear }); }} className="rounded-full border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700">Cancel</button>
                 <button type="submit" disabled={saving} className="inline-flex items-center gap-2 rounded-full bg-brand-600 px-5 py-2.5 text-sm font-semibold text-white">
                   {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
                   {editing ? 'Save Class' : 'Create Class'}
@@ -432,7 +587,7 @@ export default function ClassesPage() {
 
       {rolloverOpen ? (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
-          <div className="w-full max-w-2xl rounded-[2rem] border border-slate-200 bg-white p-6 shadow-soft lg:p-8">
+          <div className="w-full max-w-2xl panel-surface p-6 lg:p-8">
             <h2 className="font-heading text-3xl font-semibold text-slate-950">Academic Year Rollover</h2>
             <p className="mt-2 text-sm text-slate-600">
               Promote all eligible classes and enrolled students to the next academic year in one operation.

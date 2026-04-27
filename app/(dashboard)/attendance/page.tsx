@@ -1,10 +1,12 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { CalendarCheck2, CheckCheck, Loader2, Save, Trash2, UserCheck } from 'lucide-react';
+import { CalendarCheck2, CheckCheck, ChevronDown, ChevronUp, Filter, Loader2, Save, Trash2, UserCheck } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '@/hooks/useAuth';
 import { createClient } from '@/lib/supabase/client';
+import { normalizeGradeOptions } from '@/lib/grade-options';
+import { formatSchoolDate, isAcademicYearForFormat } from '@/lib/school/date';
 import type { Database } from '@/types/database.types';
 
 const supabase = createClient();
@@ -39,6 +41,7 @@ export default function AttendancePage() {
   const [selectedYear, setSelectedYear] = useState('');
   const [selectedClassId, setSelectedClassId] = useState('');
   const [selectedDate, setSelectedDate] = useState(new Date().toISOString().slice(0, 10));
+  const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
   const [draftStatusByStudent, setDraftStatusByStudent] = useState<Record<string, Database['public']['Enums']['attendance_status']>>({});
 
   const fetchData = useCallback(async () => {
@@ -84,12 +87,14 @@ export default function AttendancePage() {
   }, [fetchData]);
 
   const academicYearOptions = useMemo(() => {
-    return Array.from(new Set(classes.map((row) => row.academic_year).filter(Boolean))).sort((a, b) => b.localeCompare(a));
-  }, [classes]);
+    return Array.from(new Set(classes.map((row) => row.academic_year).filter((year) => Boolean(year) && isAcademicYearForFormat(year, school?.date_format ?? 'ad')))).sort((a, b) => b.localeCompare(a));
+  }, [classes, school?.date_format]);
 
   const classOptions = useMemo(() => {
+    const offeredGrades = new Set(normalizeGradeOptions(school?.grades_offered));
+
     return classes
-      .filter((row) => !selectedYear || row.academic_year === selectedYear)
+      .filter((row) => (!selectedYear || row.academic_year === selectedYear) && offeredGrades.has(row.grade))
       .sort((a, b) => {
         const gradeCompare = String(a.grade).localeCompare(String(b.grade), undefined, { numeric: true });
         if (gradeCompare !== 0) {
@@ -97,7 +102,7 @@ export default function AttendancePage() {
         }
         return String(a.section ?? '').localeCompare(String(b.section ?? ''));
       });
-  }, [classes, selectedYear]);
+  }, [classes, school?.grades_offered, selectedYear]);
 
   const filteredStudents = useMemo(() => {
     if (!selectedClassId) {
@@ -212,6 +217,12 @@ export default function AttendancePage() {
     setDraftStatusByStudent(nextDraft);
   };
 
+  const resetFilters = () => {
+    setSelectedYear(academicYearOptions[0] ?? '');
+    setSelectedClassId('');
+    setSelectedDate(new Date().toISOString().slice(0, 10));
+  };
+
   const saveAll = async () => {
     if (!school?.id || !selectedClassId || !selectedDate) {
       toast.error('Select class and date first.');
@@ -308,7 +319,7 @@ export default function AttendancePage() {
 
   return (
     <div className="space-y-6">
-      <section className="rounded-[2rem] border border-slate-200 bg-white p-6 shadow-soft lg:p-8">
+      <section className="panel-surface bg-gradient-to-br from-white via-sky-50 to-emerald-50 p-6 lg:p-8">
         <div className="space-y-4">
           <div>
             <div className="inline-flex items-center gap-2 rounded-full bg-brand-50 px-4 py-2 text-sm font-semibold text-brand-700">
@@ -355,7 +366,31 @@ export default function AttendancePage() {
             </div>
           )}
 
-          <div className="grid gap-4 md:grid-cols-3">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white/80 p-3">
+            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">
+              <Filter className="h-3.5 w-3.5" />
+              Attendance Filters
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setShowAdvancedFilters((current) => !current)}
+                className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700"
+              >
+                {showAdvancedFilters ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+                {showAdvancedFilters ? 'Hide advanced' : 'Show advanced'}
+              </button>
+              <button
+                type="button"
+                onClick={resetFilters}
+                className="rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700"
+              >
+                Reset
+              </button>
+            </div>
+          </div>
+
+          <div className="grid gap-4 md:grid-cols-2">
             <label className="space-y-2 text-sm font-semibold text-slate-700">
               Academic Year
               <select
@@ -388,7 +423,9 @@ export default function AttendancePage() {
                 ))}
               </select>
             </label>
+          </div>
 
+          {showAdvancedFilters ? (
             <label className="space-y-2 text-sm font-semibold text-slate-700">
               Date
               <input
@@ -397,12 +434,20 @@ export default function AttendancePage() {
                 onChange={(event) => setSelectedDate(event.target.value)}
                 className="w-full rounded-2xl border border-slate-200 px-4 py-3 text-sm text-slate-700"
               />
+              <p className="text-xs text-slate-500">
+                Displayed as {formatSchoolDate(selectedDate, school?.date_format ?? 'ad')} in school pages.
+              </p>
             </label>
+          ) : null}
+
+          <div className="flex flex-wrap gap-2 text-xs">
+            <span className="rounded-full bg-slate-100 px-3 py-1 font-semibold text-slate-600">{filteredStudents.length} students</span>
+            <span className="rounded-full bg-slate-100 px-3 py-1 font-semibold text-slate-600">{selectedDate || 'No date selected'}</span>
           </div>
         </div>
       </section>
 
-      <section className="overflow-hidden rounded-[2rem] border border-slate-200 bg-white shadow-soft">
+      <section className="panel-surface overflow-hidden">
         <div className="overflow-x-auto">
           <table className="min-w-full divide-y divide-slate-200">
             <thead className="bg-slate-50">

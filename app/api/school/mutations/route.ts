@@ -31,6 +31,47 @@ type TableName = z.infer<typeof tableNameSchema>;
 type ClassRow = Database['public']['Tables']['classes']['Row'];
 type MutationsAdmin = SupabaseClient<Database>;
 
+function normalizeGradeValue(value: unknown) {
+  if (typeof value !== 'string') {
+    return null;
+  }
+
+  const grade = value.trim();
+  return grade.length > 0 ? grade : null;
+}
+
+function toAllowedGradeSet(grades: string[] | null | undefined) {
+  return new Set((grades ?? []).map((grade) => grade.trim().toLowerCase()).filter(Boolean));
+}
+
+function gradeAllowed(grade: string | null, allowedGrades: Set<string>) {
+  if (!grade || allowedGrades.size === 0) {
+    return true;
+  }
+
+  return allowedGrades.has(grade.trim().toLowerCase());
+}
+
+function gradeErrorMessage(grade: string, offeredGrades: string[]) {
+  const offeredText = offeredGrades.length > 0 ? offeredGrades.join(', ') : 'none configured';
+  return `Grade \"${grade}\" is not in this school's Grades Offered. Allowed grades: ${offeredText}.`;
+}
+
+async function getSchoolGradesOffered(admin: MutationsAdmin, schoolId: string) {
+  const { data, error } = await admin
+    .from('schools')
+    .select('grades_offered')
+    .eq('id', schoolId)
+    .maybeSingle<Pick<Database['public']['Tables']['schools']['Row'], 'grades_offered'>>();
+
+  if (error || !data) {
+    return { error: error?.message ?? 'Unable to resolve school grades.' } as const;
+  }
+
+  const grades = (data.grades_offered ?? []).map((grade) => grade.trim()).filter(Boolean);
+  return { grades, allowedSet: toAllowedGradeSet(grades) } as const;
+}
+
 function normalizeSchoolRecord(record: Record<string, unknown>, schoolId: string) {
   return {
     ...record,
@@ -154,7 +195,8 @@ async function resolveClassContext(
 async function normalizeStudentRecord(
   admin: MutationsAdmin,
   schoolId: string,
-  record: Record<string, unknown>
+  record: Record<string, unknown>,
+  schoolGradeContext: { grades: string[]; allowedSet: Set<string> }
 ) {
   const classId = typeof record.class_id === 'string' ? record.class_id : '';
 
@@ -166,6 +208,10 @@ async function normalizeStudentRecord(
 
   if ('error' in classContext) {
     return classContext;
+  }
+
+  if (!gradeAllowed(classContext.row.grade, schoolGradeContext.allowedSet)) {
+    return { error: gradeErrorMessage(classContext.row.grade, schoolGradeContext.grades) } as const;
   }
 
   const providedCode =
@@ -191,6 +237,100 @@ async function normalizeStudentRecord(
       student_code: studentCode
     }
   } as const;
+}
+
+function normalizeClassRecord(
+  schoolId: string,
+  record: Record<string, unknown>,
+  schoolGradeContext: { grades: string[]; allowedSet: Set<string> }
+) {
+  const grade = normalizeGradeValue(record.grade);
+
+  if (!grade) {
+    return { error: 'grade is required for class records.' } as const;
+  }
+
+  if (!gradeAllowed(grade, schoolGradeContext.allowedSet)) {
+    return { error: gradeErrorMessage(grade, schoolGradeContext.grades) } as const;
+  }
+
+  return {
+    record: {
+      ...record,
+      school_id: schoolId,
+      grade
+    }
+  } as const;
+}
+
+function normalizeSubjectRecord(
+  schoolId: string,
+  record: Record<string, unknown>,
+  schoolGradeContext: { grades: string[]; allowedSet: Set<string> }
+) {
+  const grade = normalizeGradeValue(record.grade);
+
+  if (grade && !gradeAllowed(grade, schoolGradeContext.allowedSet)) {
+    return { error: gradeErrorMessage(grade, schoolGradeContext.grades) } as const;
+  }
+
+  return {
+    record: {
+      ...record,
+      school_id: schoolId,
+      grade
+    }
+  } as const;
+}
+
+function normalizeExamRecord(
+  schoolId: string,
+  record: Record<string, unknown>,
+  schoolGradeContext: { grades: string[]; allowedSet: Set<string> }
+) {
+  const grade = normalizeGradeValue(record.grade);
+
+  if (grade && !gradeAllowed(grade, schoolGradeContext.allowedSet)) {
+    return { error: gradeErrorMessage(grade, schoolGradeContext.grades) } as const;
+  }
+
+  return {
+    record: {
+      ...record,
+      school_id: schoolId,
+      grade
+    }
+  } as const;
+}
+
+async function normalizeRecordByTable(
+  admin: MutationsAdmin,
+  schoolId: string,
+  table: TableName,
+  sourceRecord: Record<string, unknown>,
+  schoolGradeContext: { grades: string[]; allowedSet: Set<string> }
+) {
+  if (table === 'students') {
+    return normalizeStudentRecord(admin, schoolId, sourceRecord, schoolGradeContext);
+  }
+
+  if (table === 'teachers') {
+    return normalizeTeacherRecord(admin, schoolId, sourceRecord);
+  }
+
+  if (table === 'classes') {
+    return normalizeClassRecord(schoolId, sourceRecord, schoolGradeContext);
+  }
+
+  if (table === 'subjects') {
+    return normalizeSubjectRecord(schoolId, sourceRecord, schoolGradeContext);
+  }
+
+  if (table === 'exams') {
+    return normalizeExamRecord(schoolId, sourceRecord, schoolGradeContext);
+  }
+
+  return { record: normalizeSchoolRecord(sourceRecord, schoolId) } as const;
 }
 
 async function normalizeTeacherRecord(
@@ -230,27 +370,31 @@ export async function POST(request: Request) {
 
     const { admin, schoolId } = guard;
     const { table, operation, recordId, record, records } = parsed.data;
+    const schoolGradeContext = await getSchoolGradesOffered(admin, schoolId);
+
+    if ('error' in schoolGradeContext) {
+      return NextResponse.json({ error: schoolGradeContext.error }, { status: 400 });
+    }
 
     if (operation === 'insert') {
       const sourceRecord = record ?? {};
-      const insertPayload =
-        table === 'students'
-          ? await normalizeStudentRecord(admin, schoolId, sourceRecord)
-          : table === 'teachers'
-            ? await normalizeTeacherRecord(admin, schoolId, sourceRecord)
-          : { record: normalizeSchoolRecord(sourceRecord, schoolId) };
+      const insertPayload = await normalizeRecordByTable(admin, schoolId, table, sourceRecord, schoolGradeContext);
 
       if ('error' in insertPayload) {
         return NextResponse.json({ error: insertPayload.error }, { status: 400 });
       }
 
-      const { error } = await admin.from(table).insert((insertPayload as { record: Record<string, unknown> }).record as never);
+      const { data: insertedRow, error } = await admin
+        .from(table)
+        .insert((insertPayload as { record: Record<string, unknown> }).record as never)
+        .select('id')
+        .maybeSingle<{ id: string }>();
 
       if (error) {
         return NextResponse.json({ error: error.message }, { status: 400 });
       }
 
-      return NextResponse.json({ ok: true });
+      return NextResponse.json({ ok: true, insertedId: insertedRow?.id ?? null });
     }
 
     if (operation === 'bulk-insert') {
@@ -264,7 +408,7 @@ export async function POST(request: Request) {
 
       if (table === 'students') {
         for (const row of inputBatch) {
-          const normalized = await normalizeStudentRecord(admin, schoolId, row);
+          const normalized = await normalizeRecordByTable(admin, schoolId, table, row, schoolGradeContext);
           if ('error' in normalized) {
             return NextResponse.json({ error: normalized.error }, { status: 400 });
           }
@@ -272,7 +416,15 @@ export async function POST(request: Request) {
         }
       } else if (table === 'teachers') {
         for (const row of inputBatch) {
-          const normalized = await normalizeTeacherRecord(admin, schoolId, row);
+          const normalized = await normalizeRecordByTable(admin, schoolId, table, row, schoolGradeContext);
+          if ('error' in normalized) {
+            return NextResponse.json({ error: normalized.error }, { status: 400 });
+          }
+          batch.push((normalized as { record: Record<string, unknown> }).record);
+        }
+      } else if (table === 'classes' || table === 'subjects' || table === 'exams') {
+        for (const row of inputBatch) {
+          const normalized = await normalizeRecordByTable(admin, schoolId, table, row, schoolGradeContext);
           if ('error' in normalized) {
             return NextResponse.json({ error: normalized.error }, { status: 400 });
           }
@@ -299,12 +451,7 @@ export async function POST(request: Request) {
       }
 
       const sourceRecord = record ?? {};
-      const updatePayload =
-        table === 'students'
-          ? await normalizeStudentRecord(admin, schoolId, sourceRecord)
-          : table === 'teachers'
-            ? await normalizeTeacherRecord(admin, schoolId, sourceRecord)
-          : { record: normalizeSchoolRecord(sourceRecord, schoolId) };
+      const updatePayload = await normalizeRecordByTable(admin, schoolId, table, sourceRecord, schoolGradeContext);
 
       if ('error' in updatePayload) {
         return NextResponse.json({ error: updatePayload.error }, { status: 400 });

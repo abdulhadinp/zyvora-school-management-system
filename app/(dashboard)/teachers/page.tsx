@@ -4,6 +4,9 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import {
+  ChevronDown,
+  ChevronUp,
+  Download,
   Filter,
   GraduationCap,
   Loader2,
@@ -59,6 +62,7 @@ export default function TeachersPage() {
   const [subjectFilter, setSubjectFilter] = useState('all');
   const [classFilter, setClassFilter] = useState('all');
   const [linkedFilter, setLinkedFilter] = useState<'all' | 'linked' | 'unlinked'>('all');
+  const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
 
   const {
     register,
@@ -169,6 +173,48 @@ export default function TeachersPage() {
     });
   }, [classFilter, linkedFilter, searchQuery, statusFilter, subjectFilter, teachers, workloadFilter]);
 
+  const resetAllFilters = () => {
+    setSearchQuery('');
+    setStatusFilter('all');
+    setWorkloadFilter('all');
+    setSubjectFilter('all');
+    setClassFilter('all');
+    setLinkedFilter('all');
+  };
+
+  const exportFilteredCsv = () => {
+    if (!filteredTeachers.length) {
+      toast.error('No teachers match the current filters.');
+      return;
+    }
+
+    const headers = ['full_name', 'employee_id', 'email', 'phone', 'status', 'workload', 'subjects', 'classes_assigned', 'linked_account'];
+    const escapeCell = (value: string | number | null | undefined) => `"${String(value ?? '').replaceAll('"', '""')}"`;
+    const rows = filteredTeachers.map((teacher) => [
+      teacher.full_name,
+      teacher.employee_id,
+      teacher.email,
+      teacher.phone,
+      teacher.status,
+      teacher.workloadLevel,
+      teacher.subjects.join(', '),
+      teacher.classLabels.join(', '),
+      teacher.linkedAccountName ?? ''
+    ]);
+
+    const csv = [headers.join(','), ...rows.map((row) => row.map((value) => escapeCell(value)).join(','))].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `teachers-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+    toast.success('Teacher report exported.');
+  };
+
   const onSubmit = handleSubmit(async (values) => {
     if (!school?.id) {
       toast.error('School context unavailable.');
@@ -277,7 +323,7 @@ export default function TeachersPage() {
 
   return (
     <div className="space-y-6">
-      <section className="rounded-[2rem] border border-slate-200 bg-white p-6 shadow-soft lg:p-8">
+      <section className="panel-surface bg-gradient-to-br from-white via-sky-50 to-violet-50 p-6 lg:p-8">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <div className="inline-flex items-center gap-2 rounded-full bg-brand-50 px-4 py-2 text-sm font-semibold text-brand-700">
@@ -290,32 +336,57 @@ export default function TeachersPage() {
             </p>
           </div>
 
-          <button
-            type="button"
-            onClick={() => {
-              setEditing(null);
-              reset(defaultValues);
-              setOpen(true);
-            }}
-            className="inline-flex items-center gap-2 rounded-full bg-brand-600 px-5 py-2.5 text-sm font-semibold text-white shadow-soft transition hover:bg-brand-700"
-          >
-            <Plus className="h-4 w-4" />
-            Add Teacher
-          </button>
+          <div className="flex flex-wrap items-center gap-3">
+            <button type="button" onClick={exportFilteredCsv} className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 shadow-sm transition hover:border-brand-200 hover:text-brand-700">
+              <Download className="h-4 w-4" />
+              Export View
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setEditing(null);
+                reset(defaultValues);
+                setOpen(true);
+              }}
+              className="inline-flex items-center gap-2 rounded-full bg-brand-600 px-5 py-2.5 text-sm font-semibold text-white shadow-soft transition hover:bg-brand-700"
+            >
+              <Plus className="h-4 w-4" />
+              Add Teacher
+            </button>
+          </div>
         </div>
 
         <div className="mt-6 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-          <SummaryCard title="Teachers" value={payload?.summary.totalTeachers.toString() ?? '0'} note={`${payload?.summary.activeTeachers ?? 0} active`} />
-          <SummaryCard title="Linked Accounts" value={payload?.summary.linkedAccounts.toString() ?? '0'} note="Teachers with user access" />
-          <SummaryCard title="Overloaded" value={payload?.summary.overloadedTeachers.toString() ?? '0'} note="Needs workload balancing" />
-          <SummaryCard title="Avg Student Load" value={payload ? payload.summary.averageStudentLoad.toString() : '0'} note="Students per teacher" />
+          <SummaryCard title="Teachers" value={payload?.summary.totalTeachers.toString() ?? '0'} note={`${payload?.summary.activeTeachers ?? 0} active`} tone="sky" />
+          <SummaryCard title="Linked Accounts" value={payload?.summary.linkedAccounts.toString() ?? '0'} note="Teachers with user access" tone="emerald" />
+          <SummaryCard title="Overloaded" value={payload?.summary.overloadedTeachers.toString() ?? '0'} note="Needs workload balancing" tone="rose" />
+          <SummaryCard title="Avg Student Load" value={payload ? payload.summary.averageStudentLoad.toString() : '0'} note="Students per teacher" tone="amber" />
         </div>
       </section>
 
-      <section className="rounded-[2rem] border border-slate-200 bg-white p-6 shadow-soft">
-        <div className="flex items-center gap-2 text-sm font-semibold uppercase tracking-[0.2em] text-slate-500">
-          <Filter className="h-4 w-4" />
-          Advanced filters
+      <section className="panel-surface p-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2 text-sm font-semibold uppercase tracking-[0.2em] text-slate-500">
+            <Filter className="h-4 w-4" />
+            Smart filters
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowAdvancedFilters((current) => !current)}
+              className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700"
+            >
+              {showAdvancedFilters ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+              {showAdvancedFilters ? 'Hide advanced' : 'Show advanced'}
+            </button>
+            <button
+              type="button"
+              onClick={resetAllFilters}
+              className="rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700"
+            >
+              Reset all
+            </button>
+          </div>
         </div>
 
         <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
@@ -342,30 +413,39 @@ export default function TeachersPage() {
             <option value="busy">Busy</option>
             <option value="balanced">Balanced</option>
           </select>
+        </div>
 
-          <select value={subjectFilter} onChange={(event) => setSubjectFilter(event.target.value)} className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-900 outline-none">
-            <option value="all">All subjects</option>
-            {subjectOptions.map((subject) => (
-              <option key={subject} value={subject}>
-                {subject}
-              </option>
-            ))}
-          </select>
+        {showAdvancedFilters ? (
+          <div className="mt-4 grid gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-4 md:grid-cols-2 xl:grid-cols-3">
+            <select value={subjectFilter} onChange={(event) => setSubjectFilter(event.target.value)} className="rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-900 outline-none">
+              <option value="all">All subjects</option>
+              {subjectOptions.map((subject) => (
+                <option key={subject} value={subject}>
+                  {subject}
+                </option>
+              ))}
+            </select>
 
-          <select value={classFilter} onChange={(event) => setClassFilter(event.target.value)} className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-900 outline-none">
-            <option value="all">All classes</option>
-            {classOptions.map((classLabel) => (
-              <option key={classLabel} value={classLabel}>
-                {classLabel}
-              </option>
-            ))}
-          </select>
+            <select value={classFilter} onChange={(event) => setClassFilter(event.target.value)} className="rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-900 outline-none">
+              <option value="all">All classes</option>
+              {classOptions.map((classLabel) => (
+                <option key={classLabel} value={classLabel}>
+                  {classLabel}
+                </option>
+              ))}
+            </select>
 
-          <select value={linkedFilter} onChange={(event) => setLinkedFilter(event.target.value as typeof linkedFilter)} className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-900 outline-none">
-            <option value="all">All account linkage</option>
-            <option value="linked">Linked account</option>
-            <option value="unlinked">No linked account</option>
-          </select>
+            <select value={linkedFilter} onChange={(event) => setLinkedFilter(event.target.value as typeof linkedFilter)} className="rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-900 outline-none">
+              <option value="all">All account linkage</option>
+              <option value="linked">Linked account</option>
+              <option value="unlinked">No linked account</option>
+            </select>
+          </div>
+        ) : null}
+
+        <div className="mt-4 flex flex-wrap gap-2 text-xs">
+          <span className="rounded-full bg-slate-100 px-3 py-1 font-semibold text-slate-600">{filteredTeachers.length} matched teachers</span>
+          {showAdvancedFilters ? <span className="rounded-full bg-brand-50 px-3 py-1 font-semibold text-brand-700">Advanced filters enabled</span> : null}
         </div>
       </section>
 
@@ -383,7 +463,7 @@ export default function TeachersPage() {
           </div>
         ) : (
           filteredTeachers.map((teacher) => (
-            <article key={teacher.id} className="rounded-[2rem] border border-slate-200 bg-white p-6 shadow-soft">
+            <article key={teacher.id} className="panel-surface p-6">
               <div className="flex items-start justify-between gap-4">
                 <div>
                   <div className="flex flex-wrap items-center gap-2">
@@ -469,7 +549,7 @@ export default function TeachersPage() {
                 </div>
               </div>
 
-              <div className="mt-5 rounded-[1.5rem] border border-slate-200 bg-slate-50 px-4 py-4">
+              <div className="mt-5 rounded-[1.5rem] border border-slate-200/70 bg-white/80 px-4 py-4 backdrop-blur">
                 <div className="flex flex-wrap items-center gap-3 text-sm text-slate-600">
                   <span>Linked account: {teacher.linkedAccountName ?? 'Not linked'}</span>
                   {teacher.joining_date ? <span>Joining date: {teacher.joining_date}</span> : null}
@@ -483,7 +563,7 @@ export default function TeachersPage() {
 
       {open ? (
         <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-950/50 p-4">
-          <div className="mx-auto w-full max-w-4xl rounded-[2rem] border border-slate-200 bg-white p-6 shadow-soft lg:p-8">
+          <div className="mx-auto w-full max-w-4xl panel-surface p-6 lg:p-8">
             <div className="flex items-start justify-between gap-4">
               <div>
                 <h2 className="font-heading text-3xl font-semibold text-slate-950">{editing ? 'Edit Teacher' : 'Add Teacher'}</h2>
@@ -581,9 +661,18 @@ export default function TeachersPage() {
   );
 }
 
-function SummaryCard({ title, value, note }: { title: string; value: string; note: string }) {
+function SummaryCard({ title, value, note, tone = 'sky' }: { title: string; value: string; note: string; tone?: 'sky' | 'emerald' | 'amber' | 'rose' }) {
+  const toneClass =
+    tone === 'emerald'
+      ? 'from-emerald-50 to-emerald-100/70 border-emerald-200/70'
+      : tone === 'amber'
+        ? 'from-amber-50 to-amber-100/70 border-amber-200/70'
+        : tone === 'rose'
+          ? 'from-rose-50 to-rose-100/70 border-rose-200/70'
+          : 'from-sky-50 to-blue-100/70 border-sky-200/70';
+
   return (
-    <div className="rounded-[1.5rem] border border-slate-200 bg-slate-50 p-5">
+    <div className={`rounded-[1.5rem] border bg-gradient-to-br p-5 ${toneClass}`}>
       <p className="text-sm font-semibold uppercase tracking-[0.2em] text-slate-500">{title}</p>
       <p className="mt-3 font-heading text-3xl font-semibold text-slate-950">{value}</p>
       <p className="mt-2 text-sm text-slate-600">{note}</p>
@@ -593,7 +682,7 @@ function SummaryCard({ title, value, note }: { title: string; value: string; not
 
 function MetricCard({ title, value }: { title: string; value: string }) {
   return (
-    <div className="rounded-[1.25rem] border border-slate-200 bg-slate-50 p-4">
+    <div className="rounded-[1.25rem] border border-slate-200/70 bg-white/80 p-4 backdrop-blur">
       <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">{title}</p>
       <p className="mt-2 font-heading text-2xl font-semibold text-slate-950">{value}</p>
     </div>

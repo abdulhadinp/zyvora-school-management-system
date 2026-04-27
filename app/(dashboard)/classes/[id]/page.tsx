@@ -167,7 +167,6 @@ export default function ClassDetailPage() {
     const usage = capacity > 0 ? Math.round((students.length / capacity) * 100) : 0;
     return {
       count: students.length,
-      capacity,
       usage,
       warning: usage >= classRow.warning_threshold_percent
     };
@@ -215,7 +214,7 @@ export default function ClassDetailPage() {
 
   if (loading) {
     return (
-      <div className="rounded-[2rem] border border-slate-200 bg-white p-10 text-center shadow-soft">
+      <div className="panel-surface p-10 text-center">
         <div className="inline-flex items-center gap-2 text-sm font-medium text-slate-600">
           <Loader2 className="h-4 w-4 animate-spin" />
           Loading class detail...
@@ -226,7 +225,7 @@ export default function ClassDetailPage() {
 
   if (!classRow) {
     return (
-      <div className="rounded-[2rem] border border-slate-200 bg-white p-10 shadow-soft">
+      <div className="panel-surface p-10">
         <p className="text-sm text-slate-600">Class not found.</p>
         <Link href="/classes" className="mt-4 inline-flex items-center gap-2 text-sm font-semibold text-brand-600">
           <ArrowLeft className="h-4 w-4" />
@@ -238,7 +237,7 @@ export default function ClassDetailPage() {
 
   return (
     <div className="space-y-6">
-      <section className="rounded-[2rem] border border-slate-200 bg-white p-6 shadow-soft lg:p-8">
+      <section className="panel-surface bg-gradient-to-br from-white via-sky-50 to-emerald-50 p-6 lg:p-8">
         <Link href="/classes" className="inline-flex items-center gap-2 text-sm font-semibold text-brand-600 transition hover:text-brand-700">
           <ArrowLeft className="h-4 w-4" />
           Back to classes
@@ -277,7 +276,7 @@ export default function ClassDetailPage() {
       </section>
 
       <section className="grid gap-6 xl:grid-cols-3">
-        <div className="rounded-[1.75rem] border border-slate-200 bg-white p-5 shadow-soft xl:col-span-2">
+        <div className="panel-surface p-5 xl:col-span-2">
           <div className="flex items-center justify-between gap-4">
             <div>
               <p className="text-sm font-semibold uppercase tracking-[0.18em] text-slate-500">Roster</p>
@@ -321,7 +320,7 @@ export default function ClassDetailPage() {
           </div>
         </div>
 
-        <div className="rounded-[1.75rem] border border-slate-200 bg-white p-5 shadow-soft">
+        <div className="panel-surface p-5">
           <p className="text-sm font-semibold uppercase tracking-[0.18em] text-slate-500">Promotion</p>
           <h2 className="mt-2 font-heading text-2xl font-semibold text-slate-950">Advance this class</h2>
           <p className="mt-3 text-sm leading-6 text-slate-600">
@@ -435,7 +434,7 @@ export default function ClassDetailPage() {
       </section>
 
       <section className="grid gap-6 xl:grid-cols-3">
-        <div className="rounded-[1.75rem] border border-slate-200 bg-white p-5 shadow-soft">
+        <div className="panel-surface p-5">
           <p className="text-sm font-semibold uppercase tracking-[0.18em] text-slate-500">Subjects</p>
           <h2 className="mt-2 font-heading text-2xl font-semibold text-slate-950">Assigned subjects</h2>
           <div className="mt-4 space-y-3">
@@ -449,7 +448,7 @@ export default function ClassDetailPage() {
           </div>
         </div>
 
-        <div className="rounded-[1.75rem] border border-slate-200 bg-white p-5 shadow-soft xl:col-span-2">
+        <div className="panel-surface p-5 xl:col-span-2">
           <p className="text-sm font-semibold uppercase tracking-[0.18em] text-slate-500">Timetable</p>
           <h2 className="mt-2 font-heading text-2xl font-semibold text-slate-950">Weekly schedule</h2>
           <div className="mt-4 overflow-x-auto">
@@ -485,7 +484,7 @@ export default function ClassDetailPage() {
       </section>
 
       <section className="grid gap-6 xl:grid-cols-3">
-        <div className="rounded-[1.75rem] border border-slate-200 bg-white p-5 shadow-soft xl:col-span-2">
+        <div className="panel-surface p-5 xl:col-span-2">
           <p className="text-sm font-semibold uppercase tracking-[0.18em] text-slate-500">Attendance</p>
           <h2 className="mt-2 font-heading text-2xl font-semibold text-slate-950">Attendance snapshot</h2>
 
@@ -525,7 +524,7 @@ export default function ClassDetailPage() {
           </div>
         </div>
 
-        <div className="rounded-[1.75rem] border border-slate-200 bg-white p-5 shadow-soft">
+        <div className="panel-surface p-5">
           <p className="text-sm font-semibold uppercase tracking-[0.18em] text-slate-500">Navigation</p>
           <h2 className="mt-2 font-heading text-2xl font-semibold text-slate-950">Next steps</h2>
           <div className="mt-4 space-y-3 text-sm">

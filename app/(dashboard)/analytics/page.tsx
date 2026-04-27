@@ -41,7 +41,7 @@ function SectionCard({
   children: React.ReactNode;
 }) {
   return (
-    <section className="rounded-[2rem] border border-slate-200 bg-white p-6 shadow-soft">
+    <section className="panel-surface bg-gradient-to-br from-white via-sky-50 to-emerald-50 p-6">
       <p className="text-sm font-semibold uppercase tracking-[0.2em] text-slate-500">{eyebrow}</p>
       <h2 className="mt-2 font-heading text-2xl font-semibold text-slate-950">{title}</h2>
       <div className="mt-6">{children}</div>
@@ -89,7 +89,7 @@ export default function AnalyticsPage() {
 
   if (loading) {
     return (
-      <div className="rounded-[2rem] border border-slate-200 bg-white p-10 text-center shadow-soft">
+      <div className="panel-surface p-10 text-center">
         <p className="text-sm font-medium text-slate-500">Loading analytics...</p>
       </div>
     );
@@ -97,7 +97,7 @@ export default function AnalyticsPage() {
 
   if (!payload) {
     return (
-      <div className="rounded-[2rem] border border-dashed border-slate-300 bg-slate-50 p-10 text-center text-sm text-slate-500">
+      <div className="panel-surface border-dashed border-slate-300 bg-slate-50 p-10 text-center text-sm text-slate-500">
         Analytics are unavailable right now.
       </div>
     );
@@ -107,7 +107,7 @@ export default function AnalyticsPage() {
 
   return (
     <div className="space-y-6">
-      <section className="rounded-[2rem] border border-slate-200 bg-white p-8 shadow-soft lg:p-10">
+      <section className="panel-surface bg-gradient-to-br from-white via-sky-50 to-emerald-50 p-8 lg:p-10">
         <div className="inline-flex items-center gap-2 rounded-full bg-brand-50 px-4 py-2 text-sm font-semibold text-brand-700">
           <FileBarChart2 className="h-4 w-4" />
           Analytics & Reports
@@ -119,13 +119,13 @@ export default function AnalyticsPage() {
       </section>
 
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-        <div className="rounded-[1.75rem] border border-slate-200 bg-white p-6 shadow-soft">
+        <div className="panel-surface p-6">
           <ShieldCheck className="h-5 w-5 text-brand-700" />
           <p className="mt-4 text-sm font-semibold uppercase tracking-[0.2em] text-slate-500">Attendance</p>
           <p className="mt-2 font-heading text-3xl font-semibold text-slate-950">{overview.todayAttendanceRate}%</p>
           <p className="mt-2 text-sm text-slate-600">Latest recorded school attendance rate</p>
         </div>
-        <div className="rounded-[1.75rem] border border-slate-200 bg-white p-6 shadow-soft">
+        <div className="panel-surface p-6">
           <TrendingUp className="h-5 w-5 text-brand-700" />
           <p className="mt-4 text-sm font-semibold uppercase tracking-[0.2em] text-slate-500">Average Score</p>
           <p className="mt-2 font-heading text-3xl font-semibold text-slate-950">
@@ -133,13 +133,13 @@ export default function AnalyticsPage() {
           </p>
           <p className="mt-2 text-sm text-slate-600">Weighted from recent result entries</p>
         </div>
-        <div className="rounded-[1.75rem] border border-slate-200 bg-white p-6 shadow-soft">
+        <div className="panel-surface p-6">
           <CircleDollarSign className="h-5 w-5 text-brand-700" />
           <p className="mt-4 text-sm font-semibold uppercase tracking-[0.2em] text-slate-500">Outstanding Balance</p>
           <p className="mt-2 font-heading text-3xl font-semibold text-slate-950">NPR {overview.totals.outstandingBalance.toFixed(0)}</p>
           <p className="mt-2 text-sm text-slate-600">{overview.totals.overdueFeeRecords} overdue fee records</p>
         </div>
-        <div className="rounded-[1.75rem] border border-slate-200 bg-white p-6 shadow-soft">
+        <div className="panel-surface p-6">
           <AlertTriangle className="h-5 w-5 text-brand-700" />
           <p className="mt-4 text-sm font-semibold uppercase tracking-[0.2em] text-slate-500">High Risk</p>
           <p className="mt-2 font-heading text-3xl font-semibold text-slate-950">{overview.riskDistribution.high}</p>

@@ -5,6 +5,7 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Loader2, Save, Settings } from 'lucide-react';
 import { toast } from 'sonner';
+import { useAuth } from '@/hooks/useAuth';
 import { createClient } from '@/lib/supabase/client';
 import { DEFAULT_GRADE_LEVELS, parseDelimitedValues } from '@/lib/grade-options';
 import { schoolProfileSchema, type SchoolProfileFormValues } from '@/lib/validations/schoolProfile';
@@ -29,6 +30,7 @@ const defaultValues: SchoolProfileFormValues = {
   district: '',
   province: '',
   schoolType: 'private',
+  dateFormat: 'ad',
   gradesOffered: '',
   principalName: '',
   phone: '',
@@ -45,6 +47,7 @@ function splitGrades(input: string) {
 }
 
 export default function SettingsPage() {
+  const { refreshAuth } = useAuth();
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [selectedGrades, setSelectedGrades] = useState<string[]>([]);
@@ -93,6 +96,7 @@ export default function SettingsPage() {
       district: payload.school.district ?? '',
       province: payload.school.province ?? '',
       schoolType: payload.school.type ?? 'private',
+      dateFormat: payload.school.date_format ?? 'ad',
       gradesOffered: payload.school.grades_offered.join(', '),
       principalName: payload.profile?.fullName ?? '',
       phone: payload.profile?.phone ?? '',
@@ -133,6 +137,7 @@ export default function SettingsPage() {
         district: values.district,
         province: values.province,
         schoolType: values.schoolType,
+        dateFormat: values.dateFormat,
         gradesOffered: splitGrades(values.gradesOffered),
         principalName: values.principalName,
         phone: values.phone,
@@ -151,13 +156,14 @@ export default function SettingsPage() {
     }
 
     toast.success('School profile updated successfully.');
+    await refreshAuth();
     setSaving(false);
     void loadProfile();
   });
 
   if (loading) {
     return (
-      <div className="rounded-[2rem] border border-slate-200 bg-white p-8 shadow-soft lg:p-10">
+      <div className="panel-surface bg-gradient-to-br from-white via-sky-50 to-emerald-50 p-8 lg:p-10">
         <div className="inline-flex items-center gap-2 rounded-full bg-slate-100 px-4 py-2 text-sm font-semibold text-slate-700">
           <Loader2 className="h-4 w-4 animate-spin" /> Loading settings...
         </div>
@@ -167,7 +173,7 @@ export default function SettingsPage() {
 
   return (
     <div className="space-y-6">
-      <section className="rounded-[2rem] border border-slate-200 bg-white p-8 shadow-soft lg:p-10">
+      <section className="panel-surface p-8 lg:p-10">
         <div className="inline-flex items-center gap-2 rounded-full bg-brand-50 px-4 py-2 text-sm font-semibold text-brand-700">
           <Settings className="h-4 w-4" /> Settings
         </div>
@@ -175,7 +181,7 @@ export default function SettingsPage() {
         <p className="mt-4 max-w-2xl text-slate-600">Update your school profile details anytime. These values drive dashboard labels, reports, and defaults.</p>
       </section>
 
-      <section className="rounded-[2rem] border border-slate-200 bg-white p-6 shadow-soft lg:p-8">
+      <section className="panel-surface p-6 lg:p-8">
         <form onSubmit={onSubmit} className="grid gap-5 md:grid-cols-2">
           <Field label="School Name" error={errors.schoolName?.message}>
             <input className="input-base" {...register('schoolName')} />
@@ -187,6 +193,16 @@ export default function SettingsPage() {
               <option value="public">Public</option>
               <option value="community">Community</option>
             </select>
+          </Field>
+
+          <Field label="Date Format" error={errors.dateFormat?.message}>
+            <select className="input-base" {...register('dateFormat')}>
+              <option value="ad">A.D. (English)</option>
+              <option value="bs">B.S. (Nepali)</option>
+            </select>
+            <p className="mt-2 text-xs leading-5 text-slate-500">
+              This controls how dates are shown across school pages. Internal storage stays in A.D. so your data remains consistent.
+            </p>
           </Field>
 
           <Field label="Address" error={errors.address?.message}>
@@ -218,6 +234,9 @@ export default function SettingsPage() {
                 </option>
               ))}
             </select>
+            <p className="mt-2 text-xs leading-5 text-slate-500">
+              Saving this list will automatically create current-year class rows for these grades, so they are available in students, fees, attendance, and reports without manual class creation.
+            </p>
           </Field>
 
           <Field label="Principal Name" error={errors.principalName?.message}>

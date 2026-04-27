@@ -189,7 +189,7 @@ export default function TimetablePage() {
 
   return (
     <div className="space-y-6">
-      <section className="rounded-[2rem] border border-slate-200 bg-white p-6 shadow-soft lg:p-8">
+      <section className="panel-surface bg-gradient-to-br from-white via-sky-50 to-amber-50 p-6 lg:p-8">
         <div className="flex items-start justify-between gap-4">
           <div>
             <div className="inline-flex items-center gap-2 rounded-full bg-brand-50 px-4 py-2 text-sm font-semibold text-brand-700">
@@ -205,7 +205,7 @@ export default function TimetablePage() {
         </div>
       </section>
 
-      <section className="overflow-hidden rounded-[2rem] border border-slate-200 bg-white shadow-soft">
+      <section className="panel-surface overflow-hidden">
         <div className="overflow-x-auto">
           <table className="min-w-full divide-y divide-slate-200">
             <thead className="bg-slate-50">
@@ -249,7 +249,7 @@ export default function TimetablePage() {
 
       {open ? (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
-          <div className="w-full max-w-3xl rounded-[2rem] border border-slate-200 bg-white p-6 shadow-soft lg:p-8">
+          <div className="w-full max-w-3xl panel-surface p-6 lg:p-8">
             <h2 className="font-heading text-2xl font-semibold text-slate-950">{editing ? 'Edit Timetable Entry' : 'Create Timetable Entry'}</h2>
             <form className="mt-6 grid gap-4" onSubmit={(event) => void onSubmit(event)}>
               <div className="grid gap-4 md:grid-cols-2">

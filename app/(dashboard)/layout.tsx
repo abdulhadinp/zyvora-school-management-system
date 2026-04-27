@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 import { useNotifications } from '@/hooks/useNotifications';
+import { formatSchoolDateTime } from '@/lib/school/date';
 
 type NavItem = {
   href: string;
@@ -138,9 +139,9 @@ export default function DashboardLayout({
   };
 
   return (
-    <div className="h-screen overflow-hidden bg-slate-50">
+    <div className="h-screen overflow-hidden bg-transparent subtle-grid">
       <div className="flex h-full">
-        <aside className="hidden h-full w-72 shrink-0 border-r border-slate-200 bg-white lg:flex lg:flex-col">
+        <aside className="hidden h-full w-72 shrink-0 border-r border-white/70 bg-white/80 backdrop-blur lg:flex lg:flex-col">
           <div className="sticky top-0 z-10 border-b border-slate-100 bg-white px-5 py-6">
             <Link href="/dashboard" className="flex items-center gap-3 rounded-3xl border border-slate-200 bg-slate-50 px-4 py-4 shadow-sm">
               <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-brand-600 text-white">
@@ -180,7 +181,7 @@ export default function DashboardLayout({
             </div>
           </nav>
 
-          <div className="sticky bottom-0 border-t border-slate-200 bg-slate-50 p-5">
+          <div className="sticky bottom-0 border-t border-slate-200/70 bg-white/80 p-5 backdrop-blur">
             <p className="text-sm font-semibold uppercase tracking-[0.2em] text-slate-500">Account</p>
             <p className="mt-3 font-heading text-xl font-semibold text-slate-950">{loading ? 'Loading...' : role ?? 'school_admin'}</p>
             <p className="mt-1 text-sm text-slate-600">{user?.email ?? 'No signed-in user'}</p>
@@ -195,7 +196,7 @@ export default function DashboardLayout({
         </aside>
 
         <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-          <header className="sticky top-0 z-40 border-b border-slate-200 bg-white/90 backdrop-blur-xl">
+          <header className="sticky top-0 z-40 border-b border-white/70 bg-white/75 backdrop-blur-xl">
             <div className="flex items-center justify-between gap-4 px-4 py-4 sm:px-6 lg:px-8">
               <div className="flex items-center gap-3 lg:hidden">
                 <button
@@ -281,7 +282,7 @@ export default function DashboardLayout({
                                 <p className="text-sm font-semibold text-slate-900 leading-tight">{n.title}</p>
                                 {n.message && <p className="mt-0.5 text-xs text-slate-500 line-clamp-2">{n.message}</p>}
                                 <p className="mt-1 text-[10px] text-slate-400">
-                                  {new Date(n.created_at).toLocaleString()}
+                                  {formatSchoolDateTime(n.created_at, school?.date_format ?? 'ad')}
                                 </p>
                               </div>
                               <button
@@ -342,7 +343,7 @@ export default function DashboardLayout({
             </div>
           ) : null}
 
-          <main className="min-h-0 flex-1 overflow-y-auto px-4 py-6 sm:px-6 lg:px-8">
+          <main className="min-h-0 flex-1 overflow-y-auto bg-transparent px-4 py-6 sm:px-6 lg:px-8">
             {children}
           </main>
         </div>

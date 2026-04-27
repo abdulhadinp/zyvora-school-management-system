@@ -6,6 +6,7 @@ export const schoolProfileSchema = z.object({
   district: z.string().min(2, 'District is required.'),
   province: z.string().min(2, 'Province is required.'),
   schoolType: z.enum(['public', 'private', 'community']),
+  dateFormat: z.enum(['ad', 'bs']),
   gradesOffered: z.string().min(2, 'Enter the grades offered.'),
   principalName: z.string().min(2, 'Principal name is required.'),
   phone: z.string().min(6, 'Phone number is required.'),

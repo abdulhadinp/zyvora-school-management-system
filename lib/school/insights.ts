@@ -226,7 +226,7 @@ function buildStudentManagementRecords(data: InsightDatasets) {
 
     if (row.status !== 'paid') {
       current.outstandingBalance += Number(row.amount);
-      current.unpaidFeeCount += row.due_date && row.due_date < today ? 1 : 1;
+      current.unpaidFeeCount += 1;
     }
 
     feesByStudent.set(row.student_id, current);

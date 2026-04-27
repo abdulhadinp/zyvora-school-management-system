@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { syncSchoolClassOfferings } from '@/lib/school/classOfferings';
 import type { Database } from '@/types/database.types';
 
 type UserRow = Database['public']['Tables']['users']['Row'];
@@ -12,6 +13,7 @@ const updateSchema = z.object({
   district: z.string().min(2).optional(),
   province: z.string().min(2).optional(),
   schoolType: z.enum(['public', 'private', 'community']).optional(),
+  dateFormat: z.enum(['ad', 'bs']).optional(),
   gradesOffered: z.array(z.string().min(1)).optional(),
   academicYearStart: z.number().int().min(1).max(12).optional(),
   academicYearEnd: z.number().int().min(1).max(12).optional(),
@@ -111,6 +113,7 @@ export async function PATCH(request: Request) {
   if (payload.district !== undefined) schoolUpdate.district = payload.district;
   if (payload.province !== undefined) schoolUpdate.province = payload.province;
   if (payload.schoolType !== undefined) schoolUpdate.type = payload.schoolType;
+  if (payload.dateFormat !== undefined) schoolUpdate.date_format = payload.dateFormat;
   if (payload.gradesOffered !== undefined) schoolUpdate.grades_offered = payload.gradesOffered;
   if (payload.academicYearStart !== undefined) schoolUpdate.academic_year_start = payload.academicYearStart;
   if (payload.academicYearEnd !== undefined) schoolUpdate.academic_year_end = payload.academicYearEnd;
@@ -152,6 +155,27 @@ export async function PATCH(request: Request) {
 
     if (userUpdateError) {
       return NextResponse.json({ error: userUpdateError.message }, { status: 400 });
+    }
+  }
+
+  if (payload.gradesOffered !== undefined || payload.academicYearStart !== undefined || payload.academicYearEnd !== undefined) {
+    const { data: refreshedSchool, error: refreshedSchoolError } = await guard.admin
+      .from('schools')
+      .select('id, grades_offered, academic_year_start, academic_year_end, date_format')
+      .eq('id', guard.school.id)
+      .maybeSingle<Pick<Database['public']['Tables']['schools']['Row'], 'id' | 'grades_offered' | 'academic_year_start' | 'academic_year_end' | 'date_format'>>();
+
+    if (refreshedSchoolError || !refreshedSchool) {
+      return NextResponse.json({ error: 'Unable to refresh school class offerings.' }, { status: 400 });
+    }
+
+    try {
+      await syncSchoolClassOfferings(guard.admin, refreshedSchool);
+    } catch (error) {
+      return NextResponse.json(
+        { error: error instanceof Error ? error.message : 'Unable to sync class offerings.' },
+        { status: 400 }
+      );
     }
   }
 

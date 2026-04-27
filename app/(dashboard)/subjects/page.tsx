@@ -163,7 +163,7 @@ export default function SubjectsPage() {
 
   return (
     <div className="space-y-6">
-      <section className="rounded-[2rem] border border-slate-200 bg-white p-6 shadow-soft lg:p-8">
+      <section className="panel-surface bg-gradient-to-br from-white via-sky-50 to-violet-50 p-6 lg:p-8">
         <div className="flex items-start justify-between gap-4">
           <div>
             <div className="inline-flex items-center gap-2 rounded-full bg-brand-50 px-4 py-2 text-sm font-semibold text-brand-700">
@@ -188,7 +188,7 @@ export default function SubjectsPage() {
         </div>
       </section>
 
-      <section className="overflow-hidden rounded-[2rem] border border-slate-200 bg-white shadow-soft">
+      <section className="panel-surface overflow-hidden">
         <div className="overflow-x-auto">
           <table className="min-w-full divide-y divide-slate-200">
             <thead className="bg-slate-50">
@@ -228,7 +228,7 @@ export default function SubjectsPage() {
 
       {open ? (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
-          <div className="w-full max-w-2xl rounded-[2rem] border border-slate-200 bg-white p-6 shadow-soft lg:p-8">
+          <div className="w-full max-w-2xl panel-surface p-6 lg:p-8">
             <h2 className="font-heading text-3xl font-semibold text-slate-950">{editing ? 'Edit Subject' : 'Add Subject'}</h2>
             <form onSubmit={onSubmit} className="mt-6 grid gap-4 md:grid-cols-2">
               <Field label="Name" error={errors.name?.message}><input className="input-base" {...register('name')} /></Field>

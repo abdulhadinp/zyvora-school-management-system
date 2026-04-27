@@ -121,6 +121,14 @@ export type StudentManagementPayload = {
     averageScore: number | null;
     outstandingBalance: number;
   };
+  pagination?: {
+    page: number;
+    pageSize: number;
+    totalItems: number;
+    totalPages: number;
+    hasNextPage: boolean;
+    hasPreviousPage: boolean;
+  };
 };
 
 export type TeacherManagementPayload = {
@@ -134,6 +142,14 @@ export type TeacherManagementPayload = {
   };
   availableSubjects: { id: string; label: string }[];
   availableClasses: { id: string; label: string }[];
+  pagination?: {
+    page: number;
+    pageSize: number;
+    totalItems: number;
+    totalPages: number;
+    hasNextPage: boolean;
+    hasPreviousPage: boolean;
+  };
 };
 
 export type AnalyticsPayload = {
