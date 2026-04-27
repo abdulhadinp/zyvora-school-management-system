@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import type { Database } from '@/types/database.types';
+import { isConfiguredSuperAdminEmail } from '@/lib/auth/superAdmin';
 
 type UserRow = Database['public']['Tables']['users']['Row'];
 type SchoolRow = Database['public']['Tables']['schools']['Row'];
@@ -16,6 +17,7 @@ export async function GET(request: Request) {
   const admin = createAdminClient();
   const { data: authData, error: authError } = await admin.auth.getUser(accessToken);
   const user = authData.user;
+  const isEnvSuperAdmin = isConfiguredSuperAdminEmail(user?.email);
 
   if (authError || !user) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -27,8 +29,33 @@ export async function GET(request: Request) {
     .eq('id', user.id)
     .maybeSingle<UserRow>();
 
+  if (!profile && isEnvSuperAdmin) {
+    await admin.from('users').upsert(
+      {
+        id: user.id,
+        email: user.email ?? '',
+        full_name: user.user_metadata?.full_name?.toString() ?? user.email ?? 'Super Admin',
+        role: 'super_admin',
+        school_id: null,
+        is_active: true
+      } as never,
+      { onConflict: 'id' }
+    );
+
+    return NextResponse.json({ role: 'super_admin', isActive: true, school: null }, { status: 200 });
+  }
+
   if (!profile) {
     return NextResponse.json({ role: null, isActive: false, school: null }, { status: 200 });
+  }
+
+  if (isEnvSuperAdmin && profile.role !== 'super_admin') {
+    await admin
+      .from('users')
+      .update({ role: 'super_admin', is_active: true, school_id: null } as never)
+      .eq('id', user.id);
+
+    return NextResponse.json({ role: 'super_admin', isActive: true, school: null }, { status: 200 });
   }
 
   const { data: school } = profile.school_id

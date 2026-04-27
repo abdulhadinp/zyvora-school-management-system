@@ -29,7 +29,7 @@ function PendingApprovalContent() {
     let active = true;
 
     const checkStatus = async () => {
-      if (!user || role === 'super_admin') {
+      if (!user) {
         return;
       }
 

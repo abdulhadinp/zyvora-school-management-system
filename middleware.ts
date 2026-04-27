@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { createMiddlewareClient } from '@/lib/supabase/middleware';
 import type { Database } from '@/types/database.types';
+import { isConfiguredSuperAdminEmail } from '@/lib/auth/superAdmin';
 
 type MiddlewareProfile = Pick<Database['public']['Tables']['users']['Row'], 'school_id' | 'role' | 'is_active'>;
 
@@ -55,8 +56,19 @@ export async function middleware(request: NextRequest) {
   const { data: profileData } = await supabase.from('users').select('school_id, role, is_active').eq('id', user.id).maybeSingle();
   const profile = (profileData ?? null) as MiddlewareProfile | null;
   const role = profile?.role ?? user.app_metadata?.role ?? 'school_admin';
-  const isActiveUser = Boolean(profile?.is_active);
-  const isSuperAdmin = role === 'super_admin';
+  const isEnvSuperAdmin = isConfiguredSuperAdminEmail(user.email);
+  const isSuperAdmin = role === 'super_admin' || isEnvSuperAdmin;
+
+  let isActiveUser = Boolean(profile?.is_active);
+  if (!isActiveUser && profile?.school_id) {
+    const { data: schoolData } = await supabase
+      .from('schools')
+      .select('status')
+      .eq('id', profile.school_id)
+      .maybeSingle<Pick<Database['public']['Tables']['schools']['Row'], 'status'>>();
+
+    isActiveUser = schoolData?.status === 'active';
+  }
 
   if (isSuperAdminRoute && !isSuperAdmin) {
     return redirectWithCookies(request, response, '/dashboard');

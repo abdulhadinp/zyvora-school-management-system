@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { createAdminClient } from '@/lib/supabase/admin';
 import type { Database } from '@/types/database.types';
+import { isConfiguredSuperAdminEmail } from '@/lib/auth/superAdmin';
 
 type UserRow = Database['public']['Tables']['users']['Row'];
 
@@ -16,6 +17,7 @@ async function requireSuperAdmin(request: Request) {
   const admin = createAdminClient();
   const { data: authData } = accessToken ? await admin.auth.getUser(accessToken) : { data: { user: null } };
   const user = authData.user;
+  const isEnvSuperAdmin = isConfiguredSuperAdminEmail(user?.email);
 
   if (!user) {
     return { error: NextResponse.json({ error: 'Unauthorized' }, { status: 401 }) };
@@ -27,8 +29,22 @@ async function requireSuperAdmin(request: Request) {
     .eq('id', user.id)
     .maybeSingle<UserRow>();
 
-  if (error || !profile || profile.role !== 'super_admin') {
+  if (error || (!isEnvSuperAdmin && (!profile || profile.role !== 'super_admin'))) {
     return { error: NextResponse.json({ error: 'Forbidden' }, { status: 403 }) };
+  }
+
+  if (isEnvSuperAdmin && (!profile || profile.role !== 'super_admin')) {
+    await admin.from('users').upsert(
+      {
+        id: user.id,
+        email: user.email ?? '',
+        full_name: user.user_metadata?.full_name?.toString() ?? user.email ?? 'Super Admin',
+        role: 'super_admin',
+        school_id: null,
+        is_active: true
+      } as never,
+      { onConflict: 'id' }
+    );
   }
 
   return { admin };
