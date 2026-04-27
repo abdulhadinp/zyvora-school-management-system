@@ -37,27 +37,28 @@ export default function ResetPasswordPage() {
 
   useEffect(() => {
     let active = true;
+    let sawRecoveryEvent = false;
 
     const verifyRecoverySession = async () => {
       const url = new URL(window.location.href);
       const code = url.searchParams.get('code');
+      const tokenHash = url.searchParams.get('token_hash');
       const queryType = url.searchParams.get('type');
+      const errorDescription = url.searchParams.get('error_description');
       const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
       const hashType = hashParams.get('type');
       const accessToken = hashParams.get('access_token');
       const refreshToken = hashParams.get('refresh_token');
-      const hasRecoveryIntent = Boolean(code) || queryType === 'recovery' || hashType === 'recovery';
+      const hasRecoveryIntent =
+        Boolean(code) ||
+        Boolean(tokenHash) ||
+        Boolean(accessToken && refreshToken) ||
+        queryType === 'recovery' ||
+        hashType === 'recovery';
 
-      if (!hasRecoveryIntent) {
-        if (active) {
-          setHasRecoverySession(false);
-          setVerifying(false);
-        }
-        return;
+      if (errorDescription && active) {
+        toast.error(decodeURIComponent(errorDescription));
       }
-
-      // Clear any pre-existing session to avoid resetting an unrelated logged-in account.
-      await supabase.auth.signOut();
 
       if (code) {
         const { data, error } = await supabase.auth.exchangeCodeForSession(code);
@@ -77,6 +78,21 @@ export default function ResetPasswordPage() {
         return;
       }
 
+      if (tokenHash && (queryType === 'recovery' || !queryType)) {
+        const { data, error } = await supabase.auth.verifyOtp({
+          token_hash: tokenHash,
+          type: 'recovery'
+        });
+
+        if (!active) {
+          return;
+        }
+
+        setHasRecoverySession(!error && Boolean(data.session));
+        setVerifying(false);
+        return;
+      }
+
       if (accessToken && refreshToken) {
         const { data, error } = await supabase.auth.setSession({
           access_token: accessToken,
@@ -92,13 +108,18 @@ export default function ResetPasswordPage() {
         return;
       }
 
+      if (!hasRecoveryIntent) {
+        // Fallback for SDK auto-detected recovery sessions where URL fragments are already consumed.
+        await new Promise((resolve) => setTimeout(resolve, 250));
+      }
+
       const { data } = await supabase.auth.getSession();
 
       if (!active) {
         return;
       }
 
-      setHasRecoverySession(Boolean(data.session));
+      setHasRecoverySession(Boolean(data.session) && (hasRecoveryIntent || sawRecoveryEvent));
       setVerifying(false);
     };
 
@@ -110,7 +131,11 @@ export default function ResetPasswordPage() {
       }
 
       if (event === 'PASSWORD_RECOVERY' || event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') {
+        if (event === 'PASSWORD_RECOVERY') {
+          sawRecoveryEvent = true;
+        }
         setHasRecoverySession(Boolean(session));
+        setVerifying(false);
       }
     });
 
