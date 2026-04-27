@@ -103,6 +103,22 @@ export default function DashboardLayout({
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
+  useEffect(() => {
+    if (!mobileOpen) {
+      document.body.style.overflow = '';
+      return;
+    }
+
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = '';
+    };
+  }, [mobileOpen]);
+
+  useEffect(() => {
+    setMobileOpen(false);
+  }, [pathname]);
+
   const displayName = useMemo(() => {
     if (school?.name) {
       return school.name;
@@ -297,8 +313,8 @@ export default function DashboardLayout({
           </header>
 
           {mobileOpen ? (
-            <div className="border-b border-slate-200 bg-white px-4 py-4 lg:hidden">
-              <div className="space-y-5">
+            <div className="fixed inset-x-0 bottom-0 top-[76px] z-40 border-b border-slate-200 bg-white px-4 py-4 lg:hidden">
+              <div className="h-full space-y-5 overflow-y-auto pb-8">
                 {navSections.map((section) => (
                   <div key={section.title} className="space-y-2">
                     <p className="px-1 text-xs font-semibold uppercase tracking-[0.22em] text-slate-400">{section.title}</p>

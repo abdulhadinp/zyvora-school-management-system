@@ -7,6 +7,8 @@ import { useAuthStore } from '@/store/authStore';
 import type { Database } from '@/types/database.types';
 
 const supabase = createClient();
+let authInitialized = false;
+let authListenerAttached = false;
 
 type SchoolRow = Database['public']['Tables']['schools']['Row'];
 
@@ -59,40 +61,39 @@ export function useAuth() {
   useEffect(() => {
     let active = true;
 
-    const bootstrap = async () => {
+    if (!authInitialized) {
+      authInitialized = true;
       authState.setLoading(true);
-      const { data } = await supabase.auth.getSession();
 
-      if (!active) {
-        return;
-      }
+      void supabase.auth.getSession().then(async ({ data }) => {
+        if (!active) {
+          return;
+        }
 
-      await syncAuthUser(
-        data.session?.user ?? null,
-        data.session?.access_token ?? null,
-        authState.setAuthState,
-        authState.clearAuth
-      );
-    };
+        await syncAuthUser(
+          data.session?.user ?? null,
+          data.session?.access_token ?? null,
+          authState.setAuthState,
+          authState.clearAuth
+        );
+      });
+    }
 
-    void bootstrap();
+    if (!authListenerAttached) {
+      authListenerAttached = true;
 
-    const { data: subscription } = supabase.auth.onAuthStateChange(async (_event, session) => {
-      if (!active) {
-        return;
-      }
-
-      await syncAuthUser(
-        session?.user ?? null,
-        session?.access_token ?? null,
-        authState.setAuthState,
-        authState.clearAuth
-      );
-    });
+      supabase.auth.onAuthStateChange(async (_event, session) => {
+        await syncAuthUser(
+          session?.user ?? null,
+          session?.access_token ?? null,
+          authState.setAuthState,
+          authState.clearAuth
+        );
+      });
+    }
 
     return () => {
       active = false;
-      subscription.subscription.unsubscribe();
     };
   }, [authState.clearAuth, authState.setAuthState, authState.setLoading]);
 
