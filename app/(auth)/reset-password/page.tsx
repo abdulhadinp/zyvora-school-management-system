@@ -38,8 +38,62 @@ export default function ResetPasswordPage() {
   useEffect(() => {
     let active = true;
 
-    const checkSession = async () => {
+    const verifyRecoverySession = async () => {
+      const url = new URL(window.location.href);
+      const code = url.searchParams.get('code');
+      const queryType = url.searchParams.get('type');
+      const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+      const hashType = hashParams.get('type');
+      const accessToken = hashParams.get('access_token');
+      const refreshToken = hashParams.get('refresh_token');
+      const hasRecoveryIntent = Boolean(code) || queryType === 'recovery' || hashType === 'recovery';
+
+      if (!hasRecoveryIntent) {
+        if (active) {
+          setHasRecoverySession(false);
+          setVerifying(false);
+        }
+        return;
+      }
+
+      // Clear any pre-existing session to avoid resetting an unrelated logged-in account.
+      await supabase.auth.signOut();
+
+      if (code) {
+        const { data, error } = await supabase.auth.exchangeCodeForSession(code);
+
+        if (!active) {
+          return;
+        }
+
+        if (error || !data.session) {
+          setHasRecoverySession(false);
+          setVerifying(false);
+          return;
+        }
+
+        setHasRecoverySession(true);
+        setVerifying(false);
+        return;
+      }
+
+      if (accessToken && refreshToken) {
+        const { data, error } = await supabase.auth.setSession({
+          access_token: accessToken,
+          refresh_token: refreshToken
+        });
+
+        if (!active) {
+          return;
+        }
+
+        setHasRecoverySession(!error && Boolean(data.session));
+        setVerifying(false);
+        return;
+      }
+
       const { data } = await supabase.auth.getSession();
+
       if (!active) {
         return;
       }
@@ -48,7 +102,7 @@ export default function ResetPasswordPage() {
       setVerifying(false);
     };
 
-    void checkSession();
+    void verifyRecoverySession();
 
     const { data: listener } = supabase.auth.onAuthStateChange((event, session) => {
       if (!active) {
@@ -82,6 +136,8 @@ export default function ResetPasswordPage() {
     reset();
     setShowSuccess(true);
     toast.success('Password updated successfully.');
+
+    await supabase.auth.signOut();
 
     setTimeout(() => {
       router.push('/login');
