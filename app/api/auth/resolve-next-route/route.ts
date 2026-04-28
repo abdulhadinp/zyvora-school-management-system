@@ -55,6 +55,10 @@ export async function GET(request: Request) {
     return NextResponse.json({ nextRoute: '/super-admin' }, { status: 200 });
   }
 
+  if (profile.is_active) {
+    return NextResponse.json({ nextRoute: '/dashboard' }, { status: 200 });
+  }
+
   if (!profile.school_id) {
     return NextResponse.json({ nextRoute: '/pending-approval' }, { status: 200 });
   }

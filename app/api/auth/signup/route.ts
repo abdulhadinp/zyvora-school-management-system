@@ -59,14 +59,17 @@ export async function POST(request: Request) {
 
   const { error: profileError } = await supabase
     .from('users')
-    .update({
-      school_id: school.id,
-      role: 'school_admin',
-      full_name: adminFullName,
-      phone,
-      is_active: false
-    } as never)
-    .eq('id', createdUser.user.id);
+    .upsert(
+      {
+        id: createdUser.user.id,
+        school_id: school.id,
+        role: 'school_admin',
+        full_name: adminFullName,
+        phone,
+        is_active: false
+      } as never,
+      { onConflict: 'id' }
+    );
 
   if (profileError) {
     return NextResponse.json(
