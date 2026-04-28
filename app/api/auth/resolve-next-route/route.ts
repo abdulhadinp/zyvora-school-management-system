@@ -77,9 +77,5 @@ export async function GET(request: Request) {
     return NextResponse.json({ nextRoute: '/pending-approval' }, { status: 200 });
   }
 
-  if (!school.onboarding_complete) {
-    return NextResponse.json({ nextRoute: '/onboarding' }, { status: 200 });
-  }
-
   return NextResponse.json({ nextRoute: '/dashboard' }, { status: 200 });
 }
