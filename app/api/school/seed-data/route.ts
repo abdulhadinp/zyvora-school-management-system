@@ -1,8 +1,8 @@
 import { createClient } from '@/lib/supabase/server';
-import { protectRoute } from '@/lib/school/auth';
+import { requireSchoolRoles } from '@/lib/school/auth';
 
 export async function POST(request: Request) {
-  const { school, error } = await protectRoute(request, ['school_admin', 'super_admin']);
+  const { schoolId, error } = await requireSchoolRoles(request, ['school_admin', 'super_admin']);
   if (error) return error;
 
   try {
@@ -13,16 +13,18 @@ export async function POST(request: Request) {
       return Response.json({ error: 'Academic year required' }, { status: 400 });
     }
 
-    const supabase = await createClient();
+    const supabase = createClient();
+    const seedDb = supabase as any;
 
     if (type === 'students' || type === 'all') {
       const classes = await supabase
         .from('classes')
         .select('id, grade, section')
-        .eq('school_id', school.id)
+        .eq('school_id', schoolId)
         .eq('academic_year', academicYear);
 
       if (classes.data) {
+        const classRows = classes.data as Array<{ id: string }>;
         const sampleNames = [
           'Aarav Kumar', 'Aditi Singh', 'Akshay Patel', 'Ananya Verma', 'Arjun Sharma',
           'Bhavna Gupta', 'Chirag Desai', 'Deepika Nair', 'Esha Kapoor', 'Fahim Ahmed',
@@ -30,13 +32,13 @@ export async function POST(request: Request) {
         ];
 
         const students = sampleNames.map((name, idx) => ({
-          school_id: school.id,
+          school_id: schoolId,
           full_name: name,
           student_code: `STU${academicYear}${String(idx + 1).padStart(3, '0')}`,
           roll_no: idx + 1,
           grade: '10',
           section: 'A',
-          class_id: classes.data[0]?.id || null,
+          class_id: classRows[0]?.id || null,
           dob: '2010-05-15',
           gender: idx % 2 === 0 ? 'male' : 'female',
           blood_group: ['A+', 'B+', 'O+', 'AB+'][idx % 4],
@@ -44,7 +46,7 @@ export async function POST(request: Request) {
           created_at: new Date().toISOString()
         }));
 
-        await supabase.from('students').insert(students);
+        await seedDb.from('students').insert(students);
       }
     }
 
@@ -55,7 +57,7 @@ export async function POST(request: Request) {
       ];
 
       const teachers = teacherNames.map((name, idx) => ({
-        school_id: school.id,
+        school_id: schoolId,
         full_name: name,
         phone: `98${String(1000000 + idx).padStart(8, '0')}`,
         specialization: ['Mathematics', 'Science', 'English', 'History'][idx % 4],
@@ -63,7 +65,7 @@ export async function POST(request: Request) {
         created_at: new Date().toISOString()
       }));
 
-      await supabase.from('teachers').insert(teachers);
+      await seedDb.from('teachers').insert(teachers);
     }
 
     if (type === 'parents' || type === 'all') {
@@ -74,7 +76,7 @@ export async function POST(request: Request) {
       ];
 
       const parents = parentNames.map((name, idx) => ({
-        school_id: school.id,
+        school_id: schoolId,
         full_name: name,
         phone: `97${String(1000000 + idx).padStart(8, '0')}`,
         email: `${name.toLowerCase().replace(/\s+/g, '.')}@example.com`,
@@ -83,7 +85,7 @@ export async function POST(request: Request) {
         created_at: new Date().toISOString()
       }));
 
-      await supabase.from('users').insert(parents);
+      await seedDb.from('users').insert(parents);
     }
 
     return Response.json({

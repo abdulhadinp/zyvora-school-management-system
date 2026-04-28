@@ -189,24 +189,26 @@ export default function ClassesPage() {
   }, [classes, school?.date_format]);
 
   const duplicateClasses = useMemo(() => {
-    const seen = new Map<string, ClassRow[]>();
-    classes.forEach(row => {
-      const key = `${row.grade}|${row.section || 'NO_SECTION'}|${row.academic_year}`;
-      if (!seen.has(key)) {
-        seen.set(key, []);
-      }
-      seen.get(key)!.push(row);
+    const groups = new Map<string, ClassRow[]>();
+
+    classes.forEach((row) => {
+      const key = `${row.grade}|${row.section ?? ''}|${row.academic_year}`;
+      const group = groups.get(key) ?? [];
+      group.push(row);
+      groups.set(key, group);
     });
 
-    const duplicates: ClassRow[] = [];
-    seen.forEach(rows => {
-      if (rows.length > 1) {
-        const sorted = rows.sort((a, b) => new Date(a.created_at || 0).getTime() - new Date(b.created_at || 0).getTime());
-        duplicates.push(...sorted.slice(1));
-      }
-    });
-    return duplicates;
+    return Array.from(groups.values())
+      .filter((rows) => rows.length > 1)
+      .flatMap((rows) => rows.slice(1));
   }, [classes]);
+
+  useEffect(() => {
+    if (!seedDataYear && academicYears.length > 0) {
+      setSeedDataYear(academicYears[0]);
+    }
+  }, [academicYears, seedDataYear]);
+
   useEffect(() => {
     if (academicYears.length === 0) {
       return;
@@ -285,6 +287,65 @@ export default function ClassesPage() {
     setTargetAcademicYear('');
     clearCachedGetResponses();
     void fetchData({ silent: true });
+  };
+
+  const cleanupDuplicateClasses = async () => {
+    if (duplicateClasses.length === 0) {
+      toast.info('No duplicate classes found.');
+      return;
+    }
+
+    const confirmed = window.confirm(
+      `Delete ${duplicateClasses.length} duplicate class(es)? Only the oldest record for each grade-section-year will remain.`
+    );
+    if (!confirmed) {
+      return;
+    }
+
+    setCleaningDuplicates(true);
+    const { data: sessionData } = await supabase.auth.getSession();
+    const accessToken = sessionData.session?.access_token ?? '';
+
+    try {
+      await Promise.all(
+        duplicateClasses.map(async (row) => {
+          const response = await fetch('/api/school/mutations', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {})
+            },
+            body: JSON.stringify({
+              table: 'classes',
+              operation: 'delete',
+              recordId: row.id
+            })
+          });
+
+          if (!response.ok) {
+            throw new Error('Failed to delete duplicate class.');
+          }
+        })
+      );
+
+      toast.success(`Deleted ${duplicateClasses.length} duplicate classes.`);
+      clearCachedGetResponses();
+      void fetchData({ silent: true });
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Failed to clean duplicates.');
+    } finally {
+      setCleaningDuplicates(false);
+    }
+  };
+
+  const openSeedDataWizard = () => {
+    if (academicYears.length === 0) {
+      toast.error('Create at least one class first.');
+      return;
+    }
+
+    setSeedDataYear(seedDataYear || academicYears[0]);
+    setSeedDataOpen(true);
   };
 
   const onSubmit = handleSubmit(async (values) => {
@@ -449,6 +510,25 @@ export default function ClassesPage() {
             <p className="mt-3 text-slate-600">Manage grade-section combinations, class capacities, and year rollover operations.</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            {duplicateClasses.length > 0 ? (
+              <button
+                type="button"
+                onClick={() => void cleanupDuplicateClasses()}
+                disabled={cleaningDuplicates}
+                className="inline-flex items-center gap-2 rounded-full border border-amber-300 bg-amber-50 px-4 py-2.5 text-sm font-semibold text-amber-700 shadow-sm transition hover:bg-amber-100 disabled:opacity-70"
+              >
+                <Copy className="h-4 w-4" />
+                Clean {duplicateClasses.length} Duplicates
+              </button>
+            ) : null}
+            <button
+              type="button"
+              onClick={openSeedDataWizard}
+              className="inline-flex items-center gap-2 rounded-full border border-blue-300 bg-blue-50 px-4 py-2.5 text-sm font-semibold text-blue-700 shadow-sm transition hover:bg-blue-100"
+            >
+              <Plus className="h-4 w-4" />
+              Auto-Populate Data
+            </button>
             <button
               type="button"
               onClick={() => setRolloverOpen(true)}
@@ -683,6 +763,13 @@ export default function ClassesPage() {
           </div>
         </div>
       ) : null}
+
+      <SeedDataModal
+        open={seedDataOpen}
+        onClose={() => setSeedDataOpen(false)}
+        schoolId={school?.id ?? ''}
+        academicYear={seedDataYear}
+      />
     </div>
   );
 }

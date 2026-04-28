@@ -353,7 +353,7 @@ export default function QuickIDCardPage() {
       {cards.length === 0 && (
         <section className="panel-surface rounded-2xl border-2 border-dashed border-slate-300 p-12 text-center no-print">
           <BadgeCheck className="mx-auto h-12 w-12 text-slate-300 mb-4" />
-          <p className="text-slate-600 font-medium">No cards yet. Fill the form and click "Add Card" to get started!</p>
+          <p className="text-slate-600 font-medium">No cards yet. Fill the form and click &quot;Add Card&quot; to get started!</p>
         </section>
       )}
     </div>
