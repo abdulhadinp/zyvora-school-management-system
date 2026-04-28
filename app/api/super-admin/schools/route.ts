@@ -58,7 +58,7 @@ export async function GET(request: Request) {
 
   const { data, error } = await guard.admin
     .from('schools')
-    .select('id, name, status, type, logo_url, address, district, province, phone, principal_name, date_format, grades_offered, academic_year_start, academic_year_end, grading_system, onboarding_complete, created_at, updated_at')
+    .select('id, name, status, type, logo_url, address, district, province, date_format, grades_offered, academic_year_start, academic_year_end, grading_system, onboarding_complete, created_at')
     .order('created_at', { ascending: false });
 
   if (error) {
