@@ -25,7 +25,7 @@ export async function GET(request: Request) {
 
   const { data: profile } = await admin
     .from('users')
-    .select('school_id, role, is_active')
+    .select('id, school_id, role, is_active')
     .eq('id', user.id)
     .maybeSingle<UserRow>();
 
@@ -61,7 +61,7 @@ export async function GET(request: Request) {
   const { data: school } = profile.school_id
     ? await admin
         .from('schools')
-        .select('*')
+        .select('id, name, logo_url, date_format, status, type, address, district, province, principal_name, phone, onboarding_complete, grades_offered, academic_year_start, academic_year_end, grading_system, created_at, updated_at')
         .eq('id', profile.school_id)
         .maybeSingle<SchoolRow>()
     : { data: null };

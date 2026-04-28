@@ -39,6 +39,7 @@ const CORE_GENDER_OPTIONS = ['male', 'female', 'other'] as const;
 
 type StudentInsert = Database['public']['Tables']['students']['Insert'];
 type ParentRow = Pick<Database['public']['Tables']['users']['Row'], 'id' | 'full_name' | 'phone' | 'is_active' | 'created_at'>;
+type ClassRow = Database['public']['Tables']['classes']['Row'];
 
 const defaultValues: StudentFormValues = {
   fullName: '',
@@ -182,7 +183,8 @@ function StudentsPageContent() {
   const searchParams = useSearchParams();
   const [payload, setPayload] = useState<StudentManagementPayload | null>(null);
   const [parents, setParents] = useState<ParentRow[]>([]);
-  const [isFetching, setIsFetching] = useState(true);
+  const [isFetching, setIsFetching] = useState(false);
+  const [classList, setClassList] = useState<ClassRow[]>([]);
   const [isSaving, setIsSaving] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
   const [formOpen, setFormOpen] = useState(false);
@@ -286,24 +288,56 @@ function StudentsPageContent() {
     }
   }, [academicYearFilter, classFilter, school?.id]);
 
+  // Fetch available classes (used to populate filters) without loading students
+  const fetchFilterOptions = useCallback(async () => {
+    if (!school?.id) {
+      setClassList([]);
+      return;
+    }
+
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const accessToken = sessionData.session?.access_token ?? '';
+      const headers = accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined;
+
+      const classesPayload = await fetchJsonWithCache<{ rows?: ClassRow[] }>(`/api/school/records?resource=classes`, { method: 'GET', headers }, 20_000);
+      setClassList(classesPayload.rows ?? []);
+    } catch (err) {
+      console.error('Failed to load class filter options', err);
+      setClassList([]);
+    }
+  }, [school?.id]);
+
   useEffect(() => {
-    if (loading) {
+    if (loading) return;
+    void fetchFilterOptions();
+  }, [fetchFilterOptions, loading]);
+
+  // Only auto-load students when both class and academic year filters are set
+  useEffect(() => {
+    if (loading) return;
+
+    if (classFilter === 'all' || academicYearFilter === 'all') {
+      // ensure UI isn't stuck showing a loading spinner
+      setIsFetching(false);
+      setPayload(null);
+      setParents([]);
       return;
     }
 
     void fetchStudents();
-  }, [fetchStudents, loading]);
+  }, [fetchStudents, loading, classFilter, academicYearFilter]);
 
   useEffect(() => {
     setPage(1);
   }, [academicYearFilter, classFilter, feeFilter, genderFilter, gradeFilter, parentFilter, riskFilter, searchQuery, sectionFilter, sortBy, statusFilter, viewMode]);
 
   const allStudents = useMemo(() => payload?.students ?? [], [payload?.students]);
-  const classOptions = useMemo(() => payload?.classes ?? [], [payload?.classes]);
-  const academicYearOptions = useMemo(
-    () => (payload?.academicYears ?? []).filter((year) => isAcademicYearForFormat(year, school?.date_format ?? 'ad')),
-    [payload?.academicYears, school?.date_format]
-  );
+  const classOptions = useMemo(() => classList ?? [], [classList]);
+  const academicYearOptions = useMemo(() => {
+    const years = Array.from(new Set(classList.map((c) => c.academic_year).filter(Boolean)));
+    return years.filter((year) => isAcademicYearForFormat(year, school?.date_format ?? 'ad'));
+  }, [classList, school?.date_format]);
   const summary = payload?.summary;
 
   const gradeOptions = useMemo(() => {
@@ -643,7 +677,7 @@ function StudentsPageContent() {
     const record: StudentInsert = {
       school_id: school.id,
       class_id: selectedClass.id,
-      academic_year: selectedClass.academicYear,
+      academic_year: selectedClass.academic_year,
       avatar_url: avatarUrl,
       full_name: values.fullName,
       student_code: values.studentCode?.trim() || null,
@@ -676,7 +710,7 @@ function StudentsPageContent() {
       }),
       school_id: school.id,
       class_id: selectedClass.id,
-      academic_year: selectedClass.academicYear,
+      academic_year: selectedClass.academic_year,
       avatar_url: avatarUrl,
       full_name: values.fullName,
       student_code: values.studentCode?.trim() || null,
@@ -699,8 +733,8 @@ function StudentsPageContent() {
       is_active: values.isActive,
       parentName: editingStudent?.parentName ?? null,
       parentPhone: editingStudent?.parentPhone ?? null,
-      classLabel: selectedClass.label,
-      classAcademicYear: selectedClass.academicYear,
+      classLabel: `${selectedClass.grade}${selectedClass.section ? `-${selectedClass.section}` : ''}`,
+      classAcademicYear: selectedClass.academic_year,
       attendanceRate: editingStudent?.attendanceRate ?? 0,
       attendanceTotal: editingStudent?.attendanceTotal ?? 0,
       presentCount: editingStudent?.presentCount ?? 0,
@@ -929,7 +963,7 @@ function StudentsPageContent() {
       const classById = new Map(classOptions.map((c) => [c.id, c]));
       const classByComposite = new Map(
         classOptions.map((c) => [
-          `${c.grade.toLowerCase()}::${(c.section ?? '').toLowerCase()}::${c.academicYear.toLowerCase()}`,
+          `${c.grade.toLowerCase()}::${(c.section ?? '').toLowerCase()}::${(c.academic_year ?? '').toLowerCase()}`,
           c
         ])
       );
@@ -956,7 +990,7 @@ function StudentsPageContent() {
         records.push({
           school_id: school.id,
           class_id: selectedClass.id,
-          academic_year: selectedClass.academicYear,
+          academic_year: selectedClass.academic_year,
           full_name: fullName,
           student_code: rowRecord.student_code || null,
           roll_no: rowRecord.roll_no || null,
@@ -1185,7 +1219,7 @@ function StudentsPageContent() {
             <option value="all">All classes</option>
             {classOptions.map((classRow) => (
               <option key={classRow.id} value={classRow.id}>
-                {classRow.label}
+                {`${classRow.grade}${classRow.section ? `-${classRow.section}` : ''}`}
               </option>
             ))}
           </select>
@@ -1251,6 +1285,22 @@ function StudentsPageContent() {
         <div className="mt-4 flex flex-wrap gap-2 text-xs">
           <span className="rounded-full bg-slate-100 px-3 py-1 font-semibold text-slate-600">{filteredStudents.length} matched students</span>
           {showAdvancedFilters ? <span className="rounded-full bg-brand-50 px-3 py-1 font-semibold text-brand-700">Advanced filters enabled</span> : null}
+        </div>
+        <div className="mt-3">
+          <button
+            type="button"
+            onClick={() => {
+              if (classFilter === 'all' || academicYearFilter === 'all') {
+                toast.error('Please select both class and academic year before loading students.');
+                return;
+              }
+
+              void fetchStudents();
+            }}
+            disabled={isFetching || classFilter === 'all' || academicYearFilter === 'all'}
+            className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-semibold ${isFetching || classFilter === 'all' || academicYearFilter === 'all' ? 'bg-slate-200 text-slate-600' : 'bg-brand-600 text-white'}`}>
+            {isFetching ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Load students'}
+          </button>
         </div>
       </section>
 
@@ -1507,13 +1557,13 @@ function StudentsPageContent() {
                   <option value="">Select class</option>
                   {classOptions.map((classRow) => (
                     <option key={classRow.id} value={classRow.id}>
-                      {classRow.label}
+                      {`${classRow.grade}${classRow.section ? `-${classRow.section}` : ''}`}
                     </option>
                   ))}
                 </select>
               </Field>
               <Field label="Academic Year">
-                <select className="input-base" disabled value={classOptions.find((classRow) => classRow.id === watchClassId)?.academicYear ?? ''}>
+                <select className="input-base" disabled value={classOptions.find((classRow) => classRow.id === watchClassId)?.academic_year ?? ''}>
                   <option value="">Automatically selected from class</option>
                   {academicYearOptions.map((academicYear) => (
                     <option key={academicYear} value={academicYear}>

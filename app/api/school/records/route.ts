@@ -8,6 +8,17 @@ type ResultRow = Database['public']['Tables']['results']['Row'];
 type StudentRow = Database['public']['Tables']['students']['Row'];
 type ClassRow = Database['public']['Tables']['classes']['Row'];
 
+const studentSelect = 'id, school_id, full_name, grade, section, academic_year, class_id, parent_id, student_code, dob, gender, blood_group, email, phone, address, transport_route, emergency_contact_name, emergency_contact_phone, admission_date, medical_notes, notes, is_active, created_at';
+const classSelect = 'id, school_id, grade, section, academic_year, class_teacher_id, class_capacity, warning_threshold_percent, created_at';
+const teacherSelect = 'id, school_id, full_name, phone, email, gender, specialization, classes_assigned, subjects, user_id, is_active, created_at';
+const subjectSelect = 'id, school_id, name, code, grade, created_at';
+const attendanceSelect = 'id, school_id, student_id, class_id, date, status, created_at';
+const resultSelect = 'id, school_id, student_id, exam_id, subject_id, marks_obtained, full_marks, created_at';
+const feeSelect = 'id, school_id, student_id, amount, status, due_date, paid_at, created_at';
+const noticeSelect = 'id, school_id, title, target_role, content, created_at, is_pinned';
+const examSelect = 'id, school_id, name, academic_year, term, created_at';
+const timetableSelect = 'id, school_id, class_id, subject_id, teacher_id, day_of_week, period_number, start_time, end_time, room, created_at';
+
 const resourceSchema = z.enum([
   'students',
   'student-detail',
@@ -72,7 +83,7 @@ export async function GET(request: Request) {
       const classId = url.searchParams.get('classId');
       const academicYear = url.searchParams.get('academicYear');
 
-      let query = admin.from('students').select('*').eq('school_id', schoolId);
+      let query = admin.from('students').select(studentSelect).eq('school_id', schoolId);
 
       if (classId) {
         query = query.eq('class_id', classId);
@@ -99,7 +110,7 @@ export async function GET(request: Request) {
 
       const { data: studentData, error: studentError } = await admin
         .from('students')
-        .select('*')
+        .select(studentSelect)
         .eq('id', studentId)
         .eq('school_id', schoolId)
         .maybeSingle();
@@ -112,21 +123,21 @@ export async function GET(request: Request) {
       const [attendanceResult, resultsResult, feesResult, parentResult] = await Promise.all([
         admin
           .from('attendance')
-          .select('*')
+          .select(attendanceSelect)
           .eq('student_id', studentId)
           .eq('school_id', schoolId)
           .order('date', { ascending: false })
           .limit(120),
         admin
           .from('results')
-          .select('*, exams(name, academic_year), subjects(name, code)')
+          .select(`${resultSelect}, exams(name, academic_year), subjects(name, code)`)
           .eq('student_id', studentId)
           .eq('school_id', schoolId)
           .order('created_at', { ascending: false })
           .limit(50),
         admin
           .from('fees')
-          .select('*')
+          .select(feeSelect)
           .eq('student_id', studentId)
           .eq('school_id', schoolId)
           .order('created_at', { ascending: false })
@@ -157,7 +168,7 @@ export async function GET(request: Request) {
 
       const { data: classDataRaw, error: classError } = await admin
         .from('classes')
-        .select('*')
+        .select(classSelect)
         .eq('id', classId)
         .eq('school_id', schoolId)
         .maybeSingle();
@@ -169,24 +180,24 @@ export async function GET(request: Request) {
 
       const studentQuery = admin
         .from('students')
-        .select('*')
+        .select(studentSelect)
         .eq('school_id', schoolId)
         .eq('class_id', classId)
         .order('full_name', { ascending: true });
 
       const [studentData, subjectData, timetableData, attendanceData, teacherData] = await Promise.all([
         studentQuery,
-        admin.from('subjects').select('*').eq('school_id', schoolId).eq('grade', classData.grade).order('name', { ascending: true }),
+        admin.from('subjects').select(subjectSelect).eq('school_id', schoolId).eq('grade', classData.grade).order('name', { ascending: true }),
         admin
           .from('timetable')
-          .select('*, subjects(name, code), teachers(full_name)')
+          .select(`${timetableSelect}, subjects(name, code), teachers(full_name)`)
           .eq('school_id', schoolId)
           .eq('class_id', classId)
           .order('day_of_week', { ascending: true })
           .order('period_number', { ascending: true }),
         admin
           .from('attendance')
-          .select('*, students(full_name, grade, section)')
+          .select(`id, school_id, student_id, class_id, date, status, created_at, students(full_name, grade, section)`)
           .eq('school_id', schoolId)
           .eq('class_id', classId)
           .order('date', { ascending: false })
@@ -202,7 +213,7 @@ export async function GET(request: Request) {
         studentIds.length > 0
           ? await admin
               .from('results')
-              .select('*, students(full_name, grade, section), exams(name, academic_year), subjects(name, code)')
+              .select(`${resultSelect}, students(full_name, grade, section), exams(name, academic_year), subjects(name, code)`)
               .eq('school_id', schoolId)
               .in('student_id', studentIds)
               .order('created_at', { ascending: false })
@@ -222,7 +233,7 @@ export async function GET(request: Request) {
     case 'teachers': {
       const { data, error } = await admin
         .from('teachers')
-        .select('*')
+        .select(teacherSelect)
         .eq('school_id', schoolId)
         .order('created_at', { ascending: false });
 
@@ -235,7 +246,7 @@ export async function GET(request: Request) {
     case 'classes': {
       const { data, error } = await admin
         .from('classes')
-        .select('*')
+        .select(classSelect)
         .eq('school_id', schoolId)
         .order('created_at', { ascending: false });
 
@@ -267,8 +278,8 @@ export async function GET(request: Request) {
           .eq('school_id', schoolId)
           .order('date', { ascending: false })
           .limit(100),
-        admin.from('students').select('*').eq('school_id', schoolId).order('full_name', { ascending: true }),
-        admin.from('classes').select('*').eq('school_id', schoolId).order('grade', { ascending: true })
+        admin.from('students').select(studentSelect).eq('school_id', schoolId).order('full_name', { ascending: true }),
+        admin.from('classes').select(classSelect).eq('school_id', schoolId).order('grade', { ascending: true })
       ]);
 
       if (attendanceData.error) {
@@ -292,7 +303,7 @@ export async function GET(request: Request) {
     case 'exams': {
       const { data, error } = await admin
         .from('exams')
-        .select('*')
+        .select(examSelect)
         .eq('school_id', schoolId)
         .order('created_at', { ascending: false });
 
@@ -310,9 +321,9 @@ export async function GET(request: Request) {
           .eq('school_id', schoolId)
           .order('created_at', { ascending: false })
           .limit(120),
-        admin.from('students').select('*').eq('school_id', schoolId).order('full_name', { ascending: true }),
-        admin.from('exams').select('*').eq('school_id', schoolId).order('created_at', { ascending: false }),
-        admin.from('subjects').select('*').eq('school_id', schoolId).order('name', { ascending: true })
+        admin.from('students').select(studentSelect).eq('school_id', schoolId).order('full_name', { ascending: true }),
+        admin.from('exams').select(examSelect).eq('school_id', schoolId).order('created_at', { ascending: false }),
+        admin.from('subjects').select(subjectSelect).eq('school_id', schoolId).order('name', { ascending: true })
       ]);
 
       if (resultData.error) {
@@ -342,13 +353,13 @@ export async function GET(request: Request) {
       const [timetableData, classData, subjectData, teacherData] = await Promise.all([
         admin
           .from('timetable')
-          .select('*')
+          .select(timetableSelect)
           .eq('school_id', schoolId)
           .order('day_of_week', { ascending: true })
           .order('period_number', { ascending: true }),
-        admin.from('classes').select('*').eq('school_id', schoolId).order('grade', { ascending: true }),
-        admin.from('subjects').select('*').eq('school_id', schoolId).order('name', { ascending: true }),
-        admin.from('teachers').select('*').eq('school_id', schoolId).order('full_name', { ascending: true })
+        admin.from('classes').select(classSelect).eq('school_id', schoolId).order('grade', { ascending: true }),
+        admin.from('subjects').select(subjectSelect).eq('school_id', schoolId).order('name', { ascending: true }),
+        admin.from('teachers').select(teacherSelect).eq('school_id', schoolId).order('full_name', { ascending: true })
       ]);
 
       if (timetableData.error) {
@@ -376,8 +387,8 @@ export async function GET(request: Request) {
     }
     case 'fees': {
       const [feeData, studentData] = await Promise.all([
-        admin.from('fees').select('*').eq('school_id', schoolId).order('created_at', { ascending: false }),
-        admin.from('students').select('*').eq('school_id', schoolId).order('full_name', { ascending: true })
+        admin.from('fees').select(feeSelect).eq('school_id', schoolId).order('created_at', { ascending: false }),
+        admin.from('students').select(studentSelect).eq('school_id', schoolId).order('full_name', { ascending: true })
       ]);
 
       if (feeData.error) {
@@ -393,7 +404,7 @@ export async function GET(request: Request) {
     case 'notices': {
       const { data, error } = await admin
         .from('notices')
-        .select('*')
+        .select(noticeSelect)
         .eq('school_id', schoolId)
         .order('is_pinned', { ascending: false })
         .order('created_at', { ascending: false });

@@ -61,7 +61,7 @@ async function requireSchoolContext(request: Request) {
 
   const { data: school, error: schoolError } = await admin
     .from('schools')
-    .select('*')
+    .select('id, name, logo_url, date_format, status, type, address, district, province, principal_name, phone, onboarding_complete, grades_offered, academic_year_start, academic_year_end, grading_system, created_at, updated_at')
     .eq('id', profile.school_id)
     .maybeSingle<SchoolRow>();
 

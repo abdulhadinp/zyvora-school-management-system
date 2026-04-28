@@ -30,7 +30,7 @@ export async function GET(request: Request) {
   try {
     let query = guard.admin
       .from('notifications')
-      .select('*')
+      .select('id, school_id, recipient_id, title, message, type, related_id, is_read, created_at')
       .eq('school_id', guard.schoolId)
       .order('created_at', { ascending: false })
       .limit(limit);
@@ -46,7 +46,7 @@ export async function GET(request: Request) {
     }
 
     const rows = (data ?? []) as NotificationRow[];
-    const unreadCount = rows.filter((n) => !n.is_read).length;
+    const unreadCount = unreadOnly ? rows.length : rows.filter((n) => !n.is_read).length;
 
     return NextResponse.json({ rows, unreadCount });
   } catch (err) {

@@ -24,6 +24,14 @@ type FeeRow = Database['public']['Tables']['fees']['Row'];
 type NoticeRow = Database['public']['Tables']['notices']['Row'];
 type UserRow = Database['public']['Tables']['users']['Row'];
 
+const insightStudentSelect = 'id, school_id, full_name, grade, section, academic_year, class_id, parent_id, created_at';
+const insightTeacherSelect = 'id, school_id, full_name, phone, email, gender, specialization, classes_assigned, subjects, user_id, is_active, created_at';
+const insightClassSelect = 'id, school_id, grade, section, academic_year, class_teacher_id, class_capacity, warning_threshold_percent, created_at';
+const insightSubjectSelect = 'id, school_id, name, code, grade, created_at';
+const insightAttendanceSelect = 'id, school_id, student_id, date, status';
+const insightResultSelect = 'id, school_id, student_id, marks_obtained, full_marks, created_at';
+const insightFeeSelect = 'id, school_id, student_id, amount, status, created_at';
+
 export type InsightDatasets = {
   students: StudentRow[];
   teachers: TeacherRow[];
@@ -487,23 +495,23 @@ export async function fetchSchoolInsightDatasets(admin: SupabaseClient<Database>
     usersResult,
     noticesResult
   ] = await Promise.all([
-    admin.from('students').select('*').eq('school_id', schoolId).order('full_name', { ascending: true }),
-    admin.from('teachers').select('*').eq('school_id', schoolId).order('full_name', { ascending: true }),
-    admin.from('classes').select('*').eq('school_id', schoolId).order('grade', { ascending: true }),
-    admin.from('subjects').select('*').eq('school_id', schoolId).order('name', { ascending: true }),
+    admin.from('students').select(insightStudentSelect).eq('school_id', schoolId).order('full_name', { ascending: true }),
+    admin.from('teachers').select(insightTeacherSelect).eq('school_id', schoolId).order('full_name', { ascending: true }),
+    admin.from('classes').select(insightClassSelect).eq('school_id', schoolId).order('grade', { ascending: true }),
+    admin.from('subjects').select(insightSubjectSelect).eq('school_id', schoolId).order('name', { ascending: true }),
     admin
       .from('attendance')
-      .select('*')
+      .select(insightAttendanceSelect)
       .eq('school_id', schoolId)
       .gte('date', attendanceStart.toISOString().slice(0, 10))
       .order('date', { ascending: true }),
     admin
       .from('results')
-      .select('*')
+      .select(insightResultSelect)
       .eq('school_id', schoolId)
       .gte('created_at', resultStart.toISOString())
       .order('created_at', { ascending: false }),
-    admin.from('fees').select('*').eq('school_id', schoolId).order('created_at', { ascending: false }),
+    admin.from('fees').select(insightFeeSelect).eq('school_id', schoolId).order('created_at', { ascending: false }),
     admin
       .from('users')
       .select('id, full_name, phone, role, is_active')

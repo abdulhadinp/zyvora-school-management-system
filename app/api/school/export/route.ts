@@ -102,7 +102,11 @@ export async function GET(request: Request) {
 
     // Fetch school info for the master export
     if (scope === 'all') {
-      const { data: schoolData } = await admin.from('schools').select('*').eq('id', schoolId).maybeSingle();
+      const { data: schoolData } = await admin
+        .from('schools')
+        .select('id, name, status, type, logo_url, address, district, province, phone, principal_name, date_format, grades_offered, academic_year_start, academic_year_end, grading_system, onboarding_complete, created_at, updated_at')
+        .eq('id', schoolId)
+        .maybeSingle();
       exportData['school'] = schoolData ? [schoolData] : [];
       meta['school'] = schoolData ? 1 : 0;
     }

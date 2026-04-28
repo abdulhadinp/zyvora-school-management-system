@@ -196,7 +196,7 @@ export async function POST(request: Request) {
       const notifyRoles = parsed.data.notifyRoles ?? notifyRoleDefaults;
 
       const [{ data: classRow, error: classError }, { data: schoolRow, error: schoolError }] = await Promise.all([
-        admin.from('classes').select('*').eq('id', classId).eq('school_id', schoolId).maybeSingle<ClassRow>(),
+        admin.from('classes').select('id, school_id, grade, section, academic_year, class_teacher_id, class_capacity, warning_threshold_percent, created_at').eq('id', classId).eq('school_id', schoolId).maybeSingle<ClassRow>(),
         admin.from('schools').select('grades_offered').eq('id', schoolId).maybeSingle<SchoolRow>()
       ]);
 
@@ -302,7 +302,7 @@ export async function POST(request: Request) {
     const [{ data: classesInYear, error: classYearError }, { data: schoolRow, error: schoolError }] = await Promise.all([
       admin
         .from('classes')
-        .select('*')
+        .select('id, school_id, grade, section, academic_year, class_teacher_id, class_capacity, warning_threshold_percent, created_at')
         .eq('school_id', schoolId)
         .eq('academic_year', sourceAcademicYear)
         .order('grade', { ascending: true }),
