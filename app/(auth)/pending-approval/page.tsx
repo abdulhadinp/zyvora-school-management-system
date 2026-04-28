@@ -26,6 +26,21 @@ function PendingApprovalContent() {
   const { user, school, role, loading, refreshAuth } = useAuth();
 
   useEffect(() => {
+    if (loading || !user) {
+      return;
+    }
+
+    if (role === 'super_admin') {
+      router.replace('/super-admin');
+      return;
+    }
+
+    if (school?.status === 'active') {
+      router.replace('/dashboard');
+    }
+  }, [loading, role, router, school?.status, user]);
+
+  useEffect(() => {
     let active = true;
 
     const checkStatus = async () => {
@@ -50,6 +65,11 @@ function PendingApprovalContent() {
 
       if (nextRoute !== '/pending-approval') {
         router.replace(nextRoute);
+        return;
+      }
+
+      if (school?.status === 'active' && role !== 'super_admin') {
+        router.replace('/dashboard');
       }
     };
 
@@ -63,7 +83,7 @@ function PendingApprovalContent() {
       active = false;
       window.clearInterval(interval);
     };
-  }, [role, router, user]);
+  }, [role, router, school?.status, user]);
 
   useEffect(() => {
     void refreshAuth();
