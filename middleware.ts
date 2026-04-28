@@ -106,17 +106,18 @@ export async function middleware(request: NextRequest) {
   const role = profile?.role ?? 'school_admin';
   const isSuperAdmin = role === 'super_admin' || isEnvSuperAdmin;
 
-  // Check is_active — only query schools table if absolutely needed
+  // Check is_active, but treat an active school as approved even if the user row
+  // still has is_active=false from an older approval flow.
   let isActiveUser = Boolean(profile?.is_active);
 
-  if (!isActiveUser && profile?.school_id) {
+  if (profile?.school_id) {
     const { data: schoolData } = await supabase
       .from('schools')
       .select('status')
       .eq('id', profile.school_id)
       .maybeSingle<Pick<Database['public']['Tables']['schools']['Row'], 'status'>>();
 
-    isActiveUser = schoolData?.status === 'active';
+    isActiveUser = isActiveUser || schoolData?.status === 'active';
   }
 
   if (isSuperAdminRoute && !isSuperAdmin) {

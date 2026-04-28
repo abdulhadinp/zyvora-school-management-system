@@ -13,6 +13,41 @@ export type SchoolAccessContext = {
   schoolId: string;
 };
 
+export async function resolveLinkedSchoolId(
+  admin: ReturnType<typeof createAdminClient>,
+  profile: Pick<UserRow, 'id' | 'full_name' | 'role' | 'school_id'>,
+  userId: string
+) {
+  if (profile.school_id) {
+    return profile.school_id;
+  }
+
+  if (profile.role !== 'school_admin') {
+    return null;
+  }
+
+  const { data: activeSchools, error } = await admin
+    .from('schools')
+    .select('id')
+    .eq('status', 'active')
+    .order('created_at', { ascending: false })
+    .limit(2)
+    .returns<Array<Pick<Database['public']['Tables']['schools']['Row'], 'id'>>>();
+
+  if (error || !activeSchools || activeSchools.length !== 1) {
+    return null;
+  }
+
+  const schoolId = activeSchools[0]!.id;
+
+  await admin
+    .from('users')
+    .update({ school_id: schoolId, is_active: true } as never)
+    .eq('id', userId);
+
+  return schoolId;
+}
+
 // ---------------------------------------------------------------------------
 // Server-side in-process token → profile cache.
 // Supabase JWT tokens are typically valid for 1 hour. We cache the resolved
@@ -95,14 +130,16 @@ export async function requireSchoolRoles(
         return { error: NextResponse.json({ error: 'Forbidden' }, { status: 403 }) };
       }
 
-      if (!profile.school_id) {
+      const schoolId = await resolveLinkedSchoolId(admin, profile, cookieUser.id);
+
+      if (!schoolId) {
         return { error: NextResponse.json({ error: 'No school linked to account' }, { status: 400 }) };
       }
 
       return {
         admin,
         profile,
-        schoolId: profile.school_id
+        schoolId
       } satisfies SchoolAccessContext;
     }
 
@@ -156,14 +193,17 @@ export async function requireSchoolRoles(
       return { error: NextResponse.json({ error: 'Forbidden' }, { status: 403 }) };
     }
 
-    if (!profile.school_id) {
+    const userId = resolvedUserId as string;
+    const schoolId = await resolveLinkedSchoolId(admin, profile, userId);
+
+    if (!schoolId) {
       return { error: NextResponse.json({ error: 'No school linked to account' }, { status: 400 }) };
     }
 
     return {
       admin,
       profile,
-      schoolId: profile.school_id
+      schoolId
     } satisfies SchoolAccessContext;
   } catch (err) {
     const error = err instanceof Error ? err : new Error(String(err));

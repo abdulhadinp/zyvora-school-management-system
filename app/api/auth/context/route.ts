@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import type { Database } from '@/types/database.types';
 import { isConfiguredSuperAdminEmail } from '@/lib/auth/superAdmin';
+import { resolveLinkedSchoolId } from '@/lib/school/auth';
 
 type UserRow = Database['public']['Tables']['users']['Row'];
 type SchoolRow = Database['public']['Tables']['schools']['Row'];
@@ -33,7 +34,6 @@ export async function GET(request: Request) {
     await admin.from('users').upsert(
       {
         id: user.id,
-        email: user.email ?? '',
         full_name: user.user_metadata?.full_name?.toString() ?? user.email ?? 'Super Admin',
         role: 'super_admin',
         school_id: null,
@@ -58,11 +58,12 @@ export async function GET(request: Request) {
     return NextResponse.json({ role: 'super_admin', isActive: true, school: null }, { status: 200 });
   }
 
-  const { data: school } = profile.school_id
+  const schoolId = await resolveLinkedSchoolId(admin, profile, user.id);
+  const { data: school } = schoolId
     ? await admin
         .from('schools')
         .select('id, name, logo_url, date_format, status, type, address, district, province, onboarding_complete, grades_offered, academic_year_start, academic_year_end, grading_system, created_at')
-        .eq('id', profile.school_id)
+        .eq('id', schoolId)
         .maybeSingle<SchoolRow>()
     : { data: null };
 

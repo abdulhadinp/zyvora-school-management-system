@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import type { Database } from '@/types/database.types';
 import { isConfiguredSuperAdminEmail } from '@/lib/auth/superAdmin';
+import { resolveLinkedSchoolId } from '@/lib/school/auth';
 
 type UserRow = Database['public']['Tables']['users']['Row'];
 type SchoolRow = Database['public']['Tables']['schools']['Row'];
@@ -28,7 +29,6 @@ export async function GET(request: Request) {
     await admin.from('users').upsert(
       {
         id: user.id,
-        email: user.email ?? '',
         full_name: user.user_metadata?.full_name?.toString() ?? user.email ?? 'Super Admin',
         role: 'super_admin',
         school_id: null,
@@ -59,14 +59,16 @@ export async function GET(request: Request) {
     return NextResponse.json({ nextRoute: '/dashboard' }, { status: 200 });
   }
 
-  if (!profile.school_id) {
+  const schoolId = await resolveLinkedSchoolId(admin, profile, user.id);
+
+  if (!schoolId) {
     return NextResponse.json({ nextRoute: '/pending-approval' }, { status: 200 });
   }
 
   const { data: school } = await admin
     .from('schools')
     .select('id, status, onboarding_complete')
-    .eq('id', profile.school_id)
+    .eq('id', schoolId)
     .maybeSingle<SchoolRow>();
 
   const shouldBeActive = Boolean(school && school.status === 'active');

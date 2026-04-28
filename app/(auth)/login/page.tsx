@@ -42,6 +42,16 @@ export default function LoginPage() {
     }
 
     const accessToken = data.session?.access_token ?? '';
+
+    try {
+      const storageKeys = Object.keys(sessionStorage);
+      storageKeys
+        .filter((key) => key.startsWith('auth-ctx:'))
+        .forEach((key) => sessionStorage.removeItem(key));
+    } catch {
+      // Ignore storage errors; login should still continue.
+    }
+
     const routeResponse = await fetch('/api/auth/resolve-next-route', {
       method: 'GET',
       headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined,
