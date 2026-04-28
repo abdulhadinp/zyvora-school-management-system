@@ -104,39 +104,96 @@ export default function DashboardHomePage() {
   const { school, user } = useAuth();
   const [payload, setPayload] = useState<DashboardInsightsPayload | null>(null);
   const [loading, setLoading] = useState(true);
+  const [overviewDetail, setOverviewDetail] = useState<'compact' | 'full'>('compact');
+  const [loadedOverviewDetail, setLoadedOverviewDetail] = useState<'compact' | 'full'>('compact');
+  const [overviewLoading, setOverviewLoading] = useState(false);
 
-  const fetchOverview = useCallback(async () => {
+  const fetchOverview = useCallback(async (detail: 'compact' | 'full' = 'compact', options?: { silent?: boolean }) => {
     if (!school?.id) {
       setPayload(null);
       setLoading(false);
       return;
     }
 
-    setLoading(true);
+    if (!options?.silent) {
+      setLoading(true);
+    }
     const { data: sessionData } = await supabase.auth.getSession();
     const accessToken = sessionData.session?.access_token ?? '';
     try {
       const headers = accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined;
       const nextPayload = await fetchJsonWithCache<DashboardInsightsPayload & { error?: string }>(
-        '/api/school/insights?resource=dashboard',
+        `/api/school/insights?resource=dashboard&detail=${detail}`,
         { method: 'GET', headers },
-        20_000
+        detail === 'full' ? 10_000 : 20_000
       );
 
       setPayload(nextPayload);
-      setLoading(false);
+      setLoadedOverviewDetail(detail);
+      setOverviewDetail(detail);
+      if (!options?.silent) {
+        setLoading(false);
+      }
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Unable to load dashboard insights.');
       setPayload(null);
-      setLoading(false);
+      if (!options?.silent) {
+        setLoading(false);
+      }
     }
   }, [school?.id]);
 
   useEffect(() => {
-    void fetchOverview();
+    void fetchOverview('compact');
   }, [fetchOverview]);
 
+  const showMoreOverview = async () => {
+    if (overviewDetail === 'full') {
+      setOverviewDetail('compact');
+      return;
+    }
+
+    if (loadedOverviewDetail === 'full') {
+      setOverviewDetail('full');
+      return;
+    }
+
+    if (payload && overviewDetail === 'compact') {
+      setOverviewLoading(true);
+      try {
+        await fetchOverview('full', { silent: true });
+        setOverviewDetail('full');
+      } finally {
+        setOverviewLoading(false);
+      }
+    }
+  };
+
   const overview = payload?.overview;
+  const visibleAttendanceTrend = useMemo(
+    () => (overview ? (overviewDetail === 'full' ? overview.attendanceTrend : overview.attendanceTrend.slice(-7)) : []),
+    [overview, overviewDetail]
+  );
+  const visibleTopStudents = useMemo(
+    () => (overview ? (overviewDetail === 'full' ? overview.topStudents : overview.topStudents.slice(0, 3)) : []),
+    [overview, overviewDetail]
+  );
+  const visibleAtRiskStudents = useMemo(
+    () => (overview ? (overviewDetail === 'full' ? overview.atRiskStudents : overview.atRiskStudents.slice(0, 3)) : []),
+    [overview, overviewDetail]
+  );
+  const visibleTeacherWorkloads = useMemo(
+    () => (overview ? (overviewDetail === 'full' ? overview.teacherWorkloads : overview.teacherWorkloads.slice(0, 3)) : []),
+    [overview, overviewDetail]
+  );
+  const visibleClassSnapshots = useMemo(
+    () => (overview ? (overviewDetail === 'full' ? overview.classSnapshots : overview.classSnapshots.slice(0, 4)) : []),
+    [overview, overviewDetail]
+  );
+  const visibleRecentNotices = useMemo(
+    () => (overview ? (overviewDetail === 'full' ? overview.recentNotices : overview.recentNotices.slice(0, 3)) : []),
+    [overview, overviewDetail]
+  );
   const feeChartData = useMemo(
     () =>
       (overview?.feeStatusBreakdown ?? []).map((item: FeeStatusPoint) => ({
@@ -244,6 +301,22 @@ export default function DashboardHomePage() {
                 {overview.totals.overdueFeeRecords} overdue fee records
               </div>
             </div>
+
+            <div className="mt-6 flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={() => void showMoreOverview()}
+                disabled={overviewLoading}
+                className="inline-flex items-center gap-2 rounded-full bg-slate-950 px-5 py-2.5 text-sm font-semibold text-white shadow-soft transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {overviewLoading ? 'Loading more...' : overviewDetail === 'full' ? 'Show less overview' : 'Show more overview'}
+              </button>
+              <span className="text-sm text-slate-500">
+                {overviewDetail === 'full'
+                  ? 'Full overview loaded.'
+                  : 'Compact overview loaded first to reduce initial bandwidth and delay.'}
+              </span>
+            </div>
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2">
@@ -303,11 +376,11 @@ export default function DashboardHomePage() {
           </div>
 
           <div className="mt-6 h-80">
-            {overview.attendanceTrend.length === 0 ? (
+              {visibleAttendanceTrend.length === 0 ? (
               <EmptyPanel label="Attendance data will appear here after records are added." />
             ) : (
               <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={overview.attendanceTrend}>
+                <AreaChart data={visibleAttendanceTrend}>
                   <defs>
                     <linearGradient id="attendanceFill" x1="0" x2="0" y1="0" y2="1">
                       <stop offset="5%" stopColor="#2563eb" stopOpacity={0.32} />
@@ -386,10 +459,10 @@ export default function DashboardHomePage() {
           </div>
 
           <div className="mt-5 space-y-3">
-            {overview.atRiskStudents.length === 0 ? (
+            {visibleAtRiskStudents.length === 0 ? (
               <EmptyPanel label="No at-risk students detected from current attendance, result, and fee records." />
             ) : (
-              overview.atRiskStudents.map((student) => (
+              visibleAtRiskStudents.map((student) => (
                 <div key={student.id} className="rounded-[1.5rem] border border-slate-200 bg-slate-50 p-4">
                   <div className="flex items-start justify-between gap-4">
                     <div>
@@ -429,10 +502,10 @@ export default function DashboardHomePage() {
           </div>
 
           <div className="mt-5 space-y-3">
-            {overview.teacherWorkloads.length === 0 ? (
+            {visibleTeacherWorkloads.length === 0 ? (
               <EmptyPanel label="Teacher workload metrics will appear after teacher records are added." />
             ) : (
-              overview.teacherWorkloads.map((teacher) => (
+              visibleTeacherWorkloads.map((teacher) => (
                 <div key={teacher.id} className="rounded-[1.5rem] border border-slate-200 bg-slate-50 p-4">
                   <div className="flex items-start justify-between gap-4">
                     <div>
@@ -478,7 +551,7 @@ export default function DashboardHomePage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {overview.classSnapshots.slice(0, 8).map((snapshot) => (
+                {visibleClassSnapshots.map((snapshot) => (
                   <tr key={snapshot.classLabel}>
                     <td className="py-3 text-sm font-semibold text-slate-900">{snapshot.classLabel}</td>
                     <td className="py-3 text-sm text-slate-600">{snapshot.totalStudents}</td>
@@ -511,10 +584,10 @@ export default function DashboardHomePage() {
             </div>
 
             <div className="mt-5 space-y-3">
-              {overview.topStudents.length === 0 ? (
+              {visibleTopStudents.length === 0 ? (
                 <EmptyPanel label="Top performers will appear after result records are added." />
               ) : (
-                overview.topStudents.map((student) => (
+                visibleTopStudents.map((student) => (
                   <div key={student.id} className="flex items-center justify-between rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3">
                     <div>
                       <Link href={`/students/${student.id}`} className="font-semibold text-slate-900 transition hover:text-brand-700">
@@ -542,10 +615,10 @@ export default function DashboardHomePage() {
             </div>
 
             <div className="mt-5 space-y-3">
-              {overview.recentNotices.length === 0 ? (
+              {visibleRecentNotices.length === 0 ? (
                 <EmptyPanel label="No notices have been posted yet." />
               ) : (
-                overview.recentNotices.map((notice) => (
+                visibleRecentNotices.map((notice) => (
                   <div key={notice.id} className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
                     <div className="flex items-start justify-between gap-4">
                       <div>

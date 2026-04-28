@@ -158,3 +158,38 @@ body {
 .stagger-card:nth-child(4) { animation-delay: 120ms; }
 .stagger-card:nth-child(5) { animation-delay: 160ms; }
 .stagger-card:nth-child(6) { animation-delay: 200ms; }
+
+.print-hidden-card {
+  display: none;
+}
+
+@media print {
+  body {
+    background: #ffffff !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-hidden-card {
+    display: none !important;
+  }
+
+  .stagger-card {
+    animation: none !important;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .panel-surface {
+    box-shadow: none !important;
+    backdrop-filter: none !important;
+    border-color: #e2e8f0 !important;
+  }
+
+  @page {
+    size: A4;
+    margin: 0.35in;
+  }
+}

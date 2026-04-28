@@ -303,6 +303,10 @@ export default function FeesPage() {
       return;
     }
 
+    // Optimistic Update
+    const previousRows = [...rows];
+    setRows((current) => current.filter((f) => f.id !== existing.id));
+
     setSavingStudentId(student.id);
 
     const { data: sessionData } = await supabase.auth.getSession();
@@ -323,6 +327,8 @@ export default function FeesPage() {
 
     const responsePayload = (await response.json()) as { error?: string };
     if (!response.ok) {
+      // Revert optimistic update
+      setRows(previousRows);
       toast.error(responsePayload.error ?? 'Unable to delete fee record.');
       setSavingStudentId(null);
       return;

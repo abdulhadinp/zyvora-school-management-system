@@ -179,6 +179,10 @@ export default function TimetablePage() {
       return;
     }
 
+    // Optimistic Update
+    const previousRows = [...rows];
+    setRows((current) => current.filter((r) => r.id !== row.id));
+
     const { data: sessionData } = await supabase.auth.getSession();
     const accessToken = sessionData.session?.access_token ?? '';
 
@@ -197,6 +201,8 @@ export default function TimetablePage() {
 
     const payloadResponse = (await response.json()) as { error?: string };
     if (!response.ok) {
+      // Revert optimistic update
+      setRows(previousRows);
       toast.error(payloadResponse.error ?? 'Unable to delete timetable entry.');
       return;
     }

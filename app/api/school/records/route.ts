@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { requireSchoolRoles } from '@/lib/school/auth';
+import { sortClasses } from '@/lib/school/sort';
 import type { Database } from '@/types/database.types';
 
 type ResultRow = Database['public']['Tables']['results']['Row'];
@@ -242,7 +243,8 @@ export async function GET(request: Request) {
         return NextResponse.json({ error: error.message }, { status: 400 });
       }
 
-      return NextResponse.json({ rows: data ?? [] });
+      const sortedClasses = sortClasses(data ?? []);
+      return NextResponse.json({ rows: sortedClasses });
     }
     case 'subjects': {
       const { data, error } = await admin

@@ -291,6 +291,10 @@ export default function AttendancePage() {
       return;
     }
 
+    // Optimistic Update
+    const previousRecords = [...records];
+    setRecords((current) => current.filter((a) => a.id !== existing.id));
+
     setSavingStudentId(student.id);
 
     const { data: sessionData } = await supabase.auth.getSession();
@@ -311,6 +315,8 @@ export default function AttendancePage() {
 
     const responsePayload = (await response.json()) as { error?: string };
     if (!response.ok) {
+      // Revert optimistic update
+      setRecords(previousRecords);
       toast.error(responsePayload.error ?? 'Unable to delete attendance.');
       setSavingStudentId(null);
       return;

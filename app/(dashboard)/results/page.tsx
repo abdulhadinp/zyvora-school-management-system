@@ -345,6 +345,10 @@ function ResultsPageContent() {
       return;
     }
 
+    // Optimistic Update
+    const previousResults = [...results];
+    setResults((current) => current.filter((r) => r.id !== existing.id));
+
     setSavingStudentId(student.id);
 
     const { data: sessionData } = await supabase.auth.getSession();
@@ -365,6 +369,8 @@ function ResultsPageContent() {
 
     const responsePayload = (await response.json()) as { error?: string };
     if (!response.ok) {
+      // Revert optimistic update
+      setResults(previousResults);
       toast.error(responsePayload.error ?? 'Unable to delete result.');
       setSavingStudentId(null);
       return;

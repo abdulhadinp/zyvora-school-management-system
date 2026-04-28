@@ -302,6 +302,12 @@ export default function TeachersPage() {
       return;
     }
 
+    // Optimistic Update
+    const previousPayload = payload;
+    setPayload((current) => 
+      current ? { ...current, teachers: current.teachers.filter((t) => t.id !== teacher.id) } : null
+    );
+
     const { data: sessionData } = await supabase.auth.getSession();
     const accessToken = sessionData.session?.access_token ?? '';
     const response = await fetch('/api/school/mutations', {
@@ -320,6 +326,8 @@ export default function TeachersPage() {
     const result = (await response.json()) as { error?: string };
 
     if (!response.ok) {
+      // Revert optimistic update
+      setPayload(previousPayload);
       toast.error(result.error ?? 'Unable to delete teacher.');
       return;
     }

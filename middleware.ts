@@ -29,12 +29,8 @@ const MW_PROFILE_TTL = 60_000; // 60 seconds
 export async function middleware(request: NextRequest) {
   const { supabase, response } = createMiddlewareClient(request);
 
-  // Use getSession() which is cheaper (reads from cookie) instead of getUser()
-  // which requires a network round-trip to Supabase Auth server.
-  // For middleware security we still validate if the session exists.
-  const { data: sessionData } = await supabase.auth.getSession();
-  const session = sessionData.session;
-  const user = session?.user ?? null;
+  const { data: authData } = await supabase.auth.getUser();
+  const user = authData.user ?? null;
   const pathname = request.nextUrl.pathname;
 
   const modulePrefixes = [

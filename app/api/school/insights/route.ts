@@ -10,6 +10,7 @@ import {
 import { getCachedInsightDatasets } from '@/lib/school/insightCache';
 
 const resourceSchema = z.enum(['dashboard', 'students', 'teachers', 'analytics']);
+const detailSchema = z.enum(['compact', 'full']);
 
 export async function GET(request: Request) {
   const guard = await requireSchoolRoles(request);
@@ -26,6 +27,7 @@ export async function GET(request: Request) {
   const page = Number.isFinite(pageRaw) && pageRaw > 0 ? pageRaw : 1;
   const pageSize = Number.isFinite(pageSizeRaw) && pageSizeRaw > 0 ? Math.min(pageSizeRaw, 200) : 0;
   const parsedResource = resourceSchema.safeParse(url.searchParams.get('resource'));
+  const parsedDetail = detailSchema.safeParse(url.searchParams.get('detail'));
 
   if (!parsedResource.success) {
     return NextResponse.json({ error: 'Invalid resource.' }, { status: 400 });
@@ -58,7 +60,11 @@ export async function GET(request: Request) {
 
     switch (parsedResource.data) {
       case 'dashboard':
-        return NextResponse.json(buildDashboardInsightsPayload(scopedDatasets));
+        return NextResponse.json(
+          buildDashboardInsightsPayload(scopedDatasets, {
+            detail: parsedDetail.success ? parsedDetail.data : 'compact'
+          })
+        );
       case 'students': {
         const payload = buildStudentManagementPayload(scopedDatasets);
 

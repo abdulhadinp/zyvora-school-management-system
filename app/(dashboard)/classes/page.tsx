@@ -4,9 +4,10 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { AlertTriangle, BookOpenCheck, CalendarRange, Loader2, Pencil, Plus, Trash2, WandSparkles } from 'lucide-react';
+import { AlertTriangle, BookOpenCheck, CalendarRange, Copy, Loader2, Pencil, Plus, Trash2, WandSparkles } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '@/hooks/useAuth';
+import { SeedDataModal } from '@/components/SeedDataModal';
 import { clearCachedGetResponses, fetchJsonWithCache } from '@/lib/school/client-cache';
 import { createClient } from '@/lib/supabase/client';
 import { normalizeGradeOptions } from '@/lib/grade-options';
@@ -45,6 +46,9 @@ export default function ClassesPage() {
   const [targetAcademicYear, setTargetAcademicYear] = useState('');
   const [assignedTeacherIds, setAssignedTeacherIds] = useState<string[]>([]);
 
+  const [cleaningDuplicates, setCleaningDuplicates] = useState(false);
+  const [seedDataOpen, setSeedDataOpen] = useState(false);
+  const [seedDataYear, setSeedDataYear] = useState('');
   const { register, handleSubmit, reset, formState: { errors } } = useForm<ClassFormValues>({
     resolver: zodResolver(classFormSchema),
     defaultValues
@@ -184,6 +188,25 @@ export default function ClassesPage() {
     return values;
   }, [classes, school?.date_format]);
 
+  const duplicateClasses = useMemo(() => {
+    const seen = new Map<string, ClassRow[]>();
+    classes.forEach(row => {
+      const key = `${row.grade}|${row.section || 'NO_SECTION'}|${row.academic_year}`;
+      if (!seen.has(key)) {
+        seen.set(key, []);
+      }
+      seen.get(key)!.push(row);
+    });
+
+    const duplicates: ClassRow[] = [];
+    seen.forEach(rows => {
+      if (rows.length > 1) {
+        const sorted = rows.sort((a, b) => new Date(a.created_at || 0).getTime() - new Date(b.created_at || 0).getTime());
+        duplicates.push(...sorted.slice(1));
+      }
+    });
+    return duplicates;
+  }, [classes]);
   useEffect(() => {
     if (academicYears.length === 0) {
       return;

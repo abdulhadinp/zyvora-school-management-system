@@ -148,6 +148,10 @@ export default function ExamsPage() {
       return;
     }
 
+    // Optimistic Update
+    const previousExams = [...exams];
+    setExams((current) => current.filter((e) => e.id !== row.id));
+
     const { data: sessionData } = await supabase.auth.getSession();
     const accessToken = sessionData.session?.access_token ?? '';
 
@@ -166,6 +170,8 @@ export default function ExamsPage() {
 
     const payloadResponse = (await response.json()) as { error?: string };
     if (!response.ok) {
+      // Revert optimistic update
+      setExams(previousExams);
       toast.error(payloadResponse.error ?? 'Unable to delete exam.');
       return;
     }

@@ -46,9 +46,7 @@ export async function syncSchoolClassOfferings(
   // Build a set of grades that already have a class row (section = null)
   const existingRows = (existingClasses ?? []) as { grade: string; section: string | null }[];
   const existingGrades = new Set(
-    existingRows
-      .filter((row) => !row.section) // only match null-section (default) rows
-      .map((row) => row.grade.trim().toLowerCase())
+    existingRows.map((row) => row.grade.trim().toLowerCase())
   );
 
   // Only insert grades that don't already have a class

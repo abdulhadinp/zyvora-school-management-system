@@ -6,14 +6,17 @@ import { ChangeEvent, useCallback, useDeferredValue, useEffect, useMemo, useStat
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import {
+  BadgeCheck,
   Download,
   ChevronDown,
   ChevronUp,
   FileUp,
   Filter,
+  ImagePlus,
   Loader2,
   Pencil,
   Plus,
+  X,
   Search,
   Trash2,
   UserPlus,
@@ -203,6 +206,8 @@ function StudentsPageContent() {
   const [newParentEmail, setNewParentEmail] = useState('');
   const [newParentPhone, setNewParentPhone] = useState('');
   const [newParentPassword, setNewParentPassword] = useState('');
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
+  const [avatarUploading, setAvatarUploading] = useState(false);
   const deferredSearchQuery = useDeferredValue(searchQuery);
 
   useEffect(() => {
@@ -487,6 +492,7 @@ function StudentsPageContent() {
     setNewParentEmail('');
     setNewParentPhone('');
     setNewParentPassword('');
+    setAvatarUrl(null);
     reset(defaultValues);
     setFormOpen(true);
   };
@@ -498,6 +504,7 @@ function StudentsPageContent() {
     setNewParentEmail('');
     setNewParentPhone('');
     setNewParentPassword('');
+    setAvatarUrl(student.avatar_url ?? null);
     reset({
       fullName: student.full_name,
       classId: student.class_id ?? '',
@@ -531,7 +538,56 @@ function StudentsPageContent() {
     setNewParentEmail('');
     setNewParentPhone('');
     setNewParentPassword('');
+    setAvatarUrl(null);
     reset(defaultValues);
+  };
+
+  const uploadAvatar = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file || !school?.id) {
+      event.target.value = '';
+      return;
+    }
+
+    if (!file.type.startsWith('image/')) {
+      toast.error('Please upload an image file.');
+      event.target.value = '';
+      return;
+    }
+
+    if (file.size > 3 * 1024 * 1024) {
+      toast.error('Image must be 3MB or smaller.');
+      event.target.value = '';
+      return;
+    }
+
+    setAvatarUploading(true);
+
+    try {
+      const ext = file.name.split('.').pop()?.toLowerCase() || 'jpg';
+      const objectPath = `${school.id}/students/${editingStudent?.id ?? 'draft'}/${Date.now()}-${crypto.randomUUID()}.${ext}`;
+
+      const { error } = await supabase.storage.from('user-avatars').upload(objectPath, file, {
+        cacheControl: '3600',
+        upsert: false
+      });
+
+      if (error) {
+        throw new Error(error.message);
+      }
+
+      const {
+        data: { publicUrl }
+      } = supabase.storage.from('user-avatars').getPublicUrl(objectPath);
+
+      setAvatarUrl(publicUrl);
+      toast.success('Photo uploaded. It will be saved with the student record.');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Unable to upload photo.');
+    } finally {
+      setAvatarUploading(false);
+      event.target.value = '';
+    }
   };
 
   const onSubmit = handleSubmit(async (values) => {
@@ -588,6 +644,7 @@ function StudentsPageContent() {
       school_id: school.id,
       class_id: selectedClass.id,
       academic_year: selectedClass.academicYear,
+      avatar_url: avatarUrl,
       full_name: values.fullName,
       student_code: values.studentCode?.trim() || null,
       roll_no: values.rollNo?.trim() || null,
@@ -620,6 +677,7 @@ function StudentsPageContent() {
       school_id: school.id,
       class_id: selectedClass.id,
       academic_year: selectedClass.academicYear,
+      avatar_url: avatarUrl,
       full_name: values.fullName,
       student_code: values.studentCode?.trim() || null,
       roll_no: values.rollNo?.trim() || null,
@@ -725,6 +783,12 @@ function StudentsPageContent() {
       return;
     }
 
+    // Optimistic Update
+    const previousPayload = payload;
+    setPayload((current) => 
+      current ? { ...current, students: current.students.filter((s) => s.id !== student.id) } : null
+    );
+
     const { data: sessionData } = await supabase.auth.getSession();
     const accessToken = sessionData.session?.access_token ?? '';
     const response = await fetch('/api/school/mutations', {
@@ -743,6 +807,8 @@ function StudentsPageContent() {
     const result = (await response.json()) as { error?: string };
 
     if (!response.ok) {
+      // Revert optimistic update
+      setPayload(previousPayload);
       toast.error(result.error ?? 'Unable to delete student.');
       return;
     }
@@ -994,6 +1060,20 @@ function StudentsPageContent() {
               <Download className="h-4 w-4" />
               Export Excel
             </button>
+            <Link
+              href="/students/id-cards"
+              className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 shadow-sm transition hover:border-brand-200 hover:text-brand-700"
+            >
+              <BadgeCheck className="h-4 w-4" />
+              ID Cards
+            </Link>
+                        <Link
+                          href="/students/quick-id-card"
+                          className="inline-flex items-center gap-2 rounded-full border border-blue-200 bg-blue-50 px-4 py-2.5 text-sm font-semibold text-blue-700 shadow-sm transition hover:border-blue-300 hover:bg-blue-100"
+                        >
+                          <Plus className="h-4 w-4" />
+                          Quick Card
+                        </Link>
             <Link
               href="/parents"
               className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 shadow-sm transition hover:border-brand-200 hover:text-brand-700"
@@ -1385,6 +1465,34 @@ function StudentsPageContent() {
             </div>
 
             <form onSubmit={onSubmit} className="mt-6 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+              <Field label="Student Photo" className="md:col-span-2 xl:col-span-3">
+                <div className="flex flex-wrap items-center gap-3">
+                  <div className="h-16 w-16 overflow-hidden rounded-full border border-slate-200 bg-slate-100">
+                    {avatarUrl ? (
+                      <div className="h-full w-full bg-cover bg-center" style={{ backgroundImage: `url('${avatarUrl}')` }} />
+                    ) : (
+                      <div className="flex h-full w-full items-center justify-center text-xs font-semibold text-slate-400">No photo</div>
+                    )}
+                  </div>
+
+                  <label className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700">
+                    {avatarUploading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ImagePlus className="h-3.5 w-3.5" />}
+                    {avatarUploading ? 'Uploading...' : 'Upload photo'}
+                    <input type="file" accept="image/*" className="hidden" onChange={uploadAvatar} disabled={avatarUploading} />
+                  </label>
+
+                  {avatarUrl ? (
+                    <button
+                      type="button"
+                      onClick={() => setAvatarUrl(null)}
+                      className="inline-flex items-center gap-1 rounded-full border border-rose-200 bg-white px-3 py-2 text-xs font-semibold text-rose-700"
+                    >
+                      <X className="h-3.5 w-3.5" /> Remove
+                    </button>
+                  ) : null}
+                </div>
+              </Field>
+
               <Field label="Full Name" error={errors.fullName?.message}>
                 <input className="input-base" {...register('fullName')} />
               </Field>

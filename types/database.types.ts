@@ -128,6 +128,7 @@ export type Database = {
           academic_year: string | null;
           admission_date: string | null;
           address: string | null;
+          avatar_url: string | null;
           blood_group: string | null;
           class_id: string | null;
           created_at: string;
@@ -154,6 +155,7 @@ export type Database = {
           academic_year?: string | null;
           admission_date?: string | null;
           address?: string | null;
+          avatar_url?: string | null;
           blood_group?: string | null;
           class_id?: string | null;
           created_at?: string;
@@ -180,6 +182,7 @@ export type Database = {
           academic_year?: string | null;
           admission_date?: string | null;
           address?: string | null;
+          avatar_url?: string | null;
           blood_group?: string | null;
           class_id?: string | null;
           created_at?: string;

@@ -13,6 +13,7 @@
     "@supabase/ssr": "^0.5.2",
     "@supabase/supabase-js": "^2.49.1",
     "@types/xlsx": "^0.0.35",
+    "html2pdf.js": "^0.14.0",
     "lucide-react": "^0.468.0",
     "nepali-date-converter": "^3.4.0",
     "next": "14.2.27",

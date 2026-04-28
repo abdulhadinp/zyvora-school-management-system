@@ -1,4 +1,6 @@
 import { NextResponse } from 'next/server';
+import { createServerClient, type CookieOptions } from '@supabase/ssr';
+import { cookies } from 'next/headers';
 import type { Database } from '@/types/database.types';
 import { createAdminClient } from '@/lib/supabase/admin';
 
@@ -30,6 +32,25 @@ function tokenFingerprint(token: string) {
   return token.slice(-32);
 }
 
+function createCookieAuthClient() {
+  const cookieStore = cookies();
+
+  return createServerClient<Database>(
+    process.env.NEXT_PUBLIC_SUPABASE_URL ?? '',
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? '',
+    {
+      cookies: {
+        getAll() {
+          return cookieStore.getAll();
+        },
+        setAll(_cookiesToSet: Array<{ name: string; value: string; options: CookieOptions }>) {
+          // Route handlers using this helper only need read access for auth fallback.
+        }
+      }
+    }
+  );
+}
+
 export async function requireSchoolRoles(
   request: Request,
   allowedRoles: UserRole[] = ['school_admin', 'super_admin']
@@ -37,34 +58,84 @@ export async function requireSchoolRoles(
   try {
     const authHeader = request.headers.get('authorization') ?? '';
     const accessToken = authHeader.toLowerCase().startsWith('bearer ') ? authHeader.slice(7) : '';
+    const admin = createAdminClient();
 
     if (!accessToken) {
-      return { error: NextResponse.json({ error: 'Unauthorized' }, { status: 401 }) };
+      const cookieClient = createCookieAuthClient();
+      const { data: cookieAuthData } = await cookieClient.auth.getUser();
+      const cookieUser = cookieAuthData.user;
+
+      if (!cookieUser) {
+        return { error: NextResponse.json({ error: 'Unauthorized' }, { status: 401 }) };
+      }
+
+      const cacheKey = `uid:${cookieUser.id}`;
+      const now = Date.now();
+      const cached = profileCache.get(cacheKey);
+      let profile: Pick<UserRow, 'id' | 'full_name' | 'role' | 'school_id'> | null = null;
+
+      if (cached && cached.expiresAt > now) {
+        profile = cached.profile;
+      } else {
+        const { data: freshProfile, error } = await admin
+          .from('users')
+          .select('id, full_name, role, school_id')
+          .eq('id', cookieUser.id)
+          .maybeSingle<Pick<UserRow, 'id' | 'full_name' | 'role' | 'school_id'>>();
+
+        if (error || !freshProfile) {
+          return { error: NextResponse.json({ error: 'Unable to resolve account context.' }, { status: 403 }) };
+        }
+
+        profile = freshProfile;
+        profileCache.set(cacheKey, { profile, expiresAt: now + TOKEN_PROFILE_TTL });
+      }
+
+      if (!allowedRoles.includes(profile.role)) {
+        return { error: NextResponse.json({ error: 'Forbidden' }, { status: 403 }) };
+      }
+
+      if (!profile.school_id) {
+        return { error: NextResponse.json({ error: 'No school linked to account' }, { status: 400 }) };
+      }
+
+      return {
+        admin,
+        profile,
+        schoolId: profile.school_id
+      } satisfies SchoolAccessContext;
     }
 
-    const admin = createAdminClient();
     const fp = tokenFingerprint(accessToken);
+    const cacheKey = `tk:${fp}`;
     const now = Date.now();
 
     // Try cache first — avoids getUser() + DB query on hot paths
-    const cached = profileCache.get(fp);
+    const cached = profileCache.get(cacheKey);
     let profile: Pick<UserRow, 'id' | 'full_name' | 'role' | 'school_id'> | null = null;
+    let resolvedUserId: string | null = null;
 
     if (cached && cached.expiresAt > now) {
       profile = cached.profile;
     } else {
       // Verify token with Supabase auth
       const { data: authData } = await admin.auth.getUser(accessToken);
-      const user = authData.user;
+      resolvedUserId = authData.user?.id ?? null;
 
-      if (!user) {
+      if (!resolvedUserId) {
+        const cookieClient = createCookieAuthClient();
+        const { data: cookieAuthData } = await cookieClient.auth.getUser();
+        resolvedUserId = cookieAuthData.user?.id ?? null;
+      }
+
+      if (!resolvedUserId) {
         return { error: NextResponse.json({ error: 'Unauthorized' }, { status: 401 }) };
       }
 
       const { data: freshProfile, error } = await admin
         .from('users')
         .select('id, full_name, role, school_id')
-        .eq('id', user.id)
+        .eq('id', resolvedUserId)
         .maybeSingle<Pick<UserRow, 'id' | 'full_name' | 'role' | 'school_id'>>();
 
       if (error || !freshProfile) {
@@ -72,7 +143,7 @@ export async function requireSchoolRoles(
       }
 
       profile = freshProfile;
-      profileCache.set(fp, { profile, expiresAt: now + TOKEN_PROFILE_TTL });
+      profileCache.set(cacheKey, { profile, expiresAt: now + TOKEN_PROFILE_TTL });
 
       // Prune cache when it grows large (simple LRU-lite: evict oldest 20%)
       if (profileCache.size > 500) {

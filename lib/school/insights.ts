@@ -12,6 +12,7 @@ import type {
   TeacherManagementRecord,
   TeacherWorkloadLevel
 } from '@/lib/school/contracts';
+import { sortClasses } from '@/lib/school/sort';
 
 type StudentRow = Database['public']['Tables']['students']['Row'];
 type TeacherRow = Database['public']['Tables']['teachers']['Row'];
@@ -519,7 +520,7 @@ export async function fetchSchoolInsightDatasets(admin: SupabaseClient<Database>
   return {
     students: unwrapRows('students', studentsResult),
     teachers: unwrapRows('teachers', teachersResult),
-    classes: unwrapRows('classes', classesResult),
+    classes: sortClasses(unwrapRows('classes', classesResult)),
     subjects: unwrapRows('subjects', subjectsResult),
     attendance: unwrapRows('attendance', attendanceResult),
     results: unwrapRows('results', resultsResult),
@@ -594,9 +595,26 @@ export function buildSchoolOverview(data: InsightDatasets): SchoolOverview {
   };
 }
 
-export function buildDashboardInsightsPayload(data: InsightDatasets): DashboardInsightsPayload {
+function buildCompactSchoolOverview(overview: SchoolOverview): SchoolOverview {
   return {
-    overview: buildSchoolOverview(data)
+    ...overview,
+    attendanceTrend: overview.attendanceTrend.slice(-7),
+    topStudents: overview.topStudents.slice(0, 3),
+    atRiskStudents: overview.atRiskStudents.slice(0, 3),
+    teacherWorkloads: overview.teacherWorkloads.slice(0, 3),
+    classSnapshots: overview.classSnapshots.slice(0, 4),
+    recentNotices: overview.recentNotices.slice(0, 3)
+  };
+}
+
+export function buildDashboardInsightsPayload(
+  data: InsightDatasets,
+  options?: { detail?: 'compact' | 'full' }
+): DashboardInsightsPayload {
+  const overview = buildSchoolOverview(data);
+
+  return {
+    overview: options?.detail === 'full' ? overview : buildCompactSchoolOverview(overview)
   };
 }
 
